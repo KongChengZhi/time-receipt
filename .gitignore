@@ -1,0 +1,33 @@
+# ---- 构建产物 ----
+build/
+.gradle/
+local.properties
+*.iml
+.idea/
+
+# ---- APK 成品（要发布走 GitHub Release，不进仓库）----
+dist/
+*.apk
+
+# ---- Kotlin 编译器的本地错误日志 ----
+.kotlin/
+
+# ---- 本机隔离构建槽（root 的并行构建目录）----
+tmp/
+
+# ---- ★ 签名与证书：绝不能进仓库 ----
+*.p12
+*.mobileprovision
+*.cer
+*.keystore
+*.jks
+
+# ---- 真机调试帧原始数据（每张 10 MB，不要进仓库）----
+*.raw
+*.rgba
+shots/_burst*/
+shots/_burst*/**/
+
+# ---- 系统文件 ----
+.DS_Store
+Thumbs.db

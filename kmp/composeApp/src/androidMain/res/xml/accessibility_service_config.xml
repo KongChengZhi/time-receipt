@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  形态 2 · 无障碍服务配置（root 代改，AGENTS 规则 3）。
+  ★ 只订阅 typeWindowStateChanged：只在「进入被管控应用」时回调，不读窗口内容。
+  ★ 不设 flagRequestFilterKeyEvents：形态 2 不拦截返回键（划走 = 点卡外）。
+-->
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:accessibilityEventTypes="typeWindowStateChanged"
+    android:accessibilityFeedbackType="feedbackGeneric"
+    android:accessibilityFlags="flagDefault|flagIncludeNotImportantViews"
+    android:canRetrieveWindowContent="false"
+    android:description="@string/accessibility_service_description"
+    android:notificationTimeout="100"
+    android:settingsActivity="com.timereceipt.kmp.MainActivity" />

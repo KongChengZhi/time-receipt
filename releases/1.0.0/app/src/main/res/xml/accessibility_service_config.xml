@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 规格 §9：只订阅 typeWindowStateChanged，只读 event.packageName，不读窗口内容。
+     （下方注释里的「悬浮窗」指无障碍浮层，非用户可见文案。）
+     flagRequestFilterKeyEvents（2026-12-06 波次 2，root 代改）：硬拦截悬浮窗需要拦截系统返回键
+     （返回 = 退货），否则返回键会落到被管控 App。仅在悬浮窗显示时消费事件。 -->
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:accessibilityEventTypes="typeWindowStateChanged"
+    android:accessibilityFeedbackType="feedbackGeneric"
+    android:accessibilityFlags="flagDefault|flagIncludeNotImportantViews|flagRequestFilterKeyEvents"
+    android:canRetrieveWindowContent="false"
+    android:description="@string/accessibility_service_description"
+    android:notificationTimeout="100"
+    android:settingsActivity="com.timereceipt.app.MainActivity" />

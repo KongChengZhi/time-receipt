@@ -1,0 +1,192 @@
+# 时间小票 · iOS 工程骨架（XcodeGen project spec）
+# ★ K1 只搭结构，不实现 Screen Time 业务（K6 填）；K8 补了签名/entitlements 细节与 runbook。
+# ★ Windows 上无法生成/编译 Xcode 工程，需在 macOS 上按 RUNBOOK.md 操作。
+#
+# 生成：xcodegen generate（在本文件所在目录）
+# 依赖：composeApp 的 ComposeApp.framework 由 Gradle 在 Mac 上生成，路径见 frameworkPath。
+#
+# ★★ 两条硬规则（K8 踩过 / 查证过 XcodeGen 源码）：
+#  1) **每次 `xcodegen generate` 都会重写 `info:` 与 `entitlements:` 指向的那两个文件**
+#     （XcodeGen 的 FileWriter.writePlists：无 properties → 写成空字典）。
+#     → 所以本文件里 **必须** 把 Info.plist / entitlements 的内容写成 `properties`，
+#       否则手写的 family-controls + App Groups 会被**清空**。
+#  2) `ComposeApp.framework` 是 **静态** framework（composeApp/build.gradle.kts 里 `isStatic = true`）
+#     → 必须 `embed: false`（静态 framework 不能塞进 App 的 Frameworks 目录，
+#       代码已经链进主二进制了）。embed: true 是 KMP 官方模板之外的反模式。
+
+name: TimeReceipt
+options:
+  bundleIdPrefix: com.timereceipt.soft
+  deploymentTarget:
+    iOS: "16.0"
+  createIntermediateGroups: true
+  groupSortPosition: top
+  generateEmptyDirectories: true
+
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    IPHONEOS_DEPLOYMENT_TARGET: "16.0"
+    CODE_SIGN_STYLE: Automatic
+    ENABLE_USER_SCRIPT_SANDBOXING: NO
+    # ★ K8 补：与手写 Info.plist 的 CFBundleDevelopmentRegion 保持一致（zh_CN）。
+    DEVELOPMENT_LANGUAGE: zh_CN
+    # ★ 团队 ID 是**本机/账号相关**的占位：在 Xcode 里 Signing & Capabilities 选你的付费账号即可，
+    #   不要把某个人的 Team ID 写死进仓库。
+    # DEVELOPMENT_TEAM: XXXXXXXXXX
+
+targets:
+  TimeReceipt:
+    type: application
+    platform: iOS
+    deploymentTarget: "16.0"
+    sources:
+      - path: TimeReceipt
+      - path: Shared
+    info:
+      path: TimeReceipt/Info.plist
+      # ★ K8 补：properties 必须与手写 Info.plist 等价（XcodeGen 会用它重写该文件）。
+      properties:
+        CFBundleDevelopmentRegion: zh_CN
+        CFBundleDisplayName: 时间小票
+        CFBundleShortVersionString: "0.1.0"
+        CFBundleVersion: "1"
+        CFBundleURLTypes:
+          - CFBundleURLName: com.timereceipt.soft.ios
+            CFBundleURLSchemes:
+              - timereceiptsoft
+        LSRequiresIPhoneOS: true
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+    entitlements:
+      path: TimeReceipt/TimeReceipt.entitlements
+      # ★ K8 补：不写 properties → XcodeGen 把该文件写成**空字典**（抹掉下面的两项）。
+      properties:
+        com.apple.developer.family-controls: true
+        com.apple.security.application-groups:
+          - group.com.timereceipt.soft.ios
+    dependencies:
+      # ★ K8 补：主 App **必须**依赖 3 个扩展，否则它们不会被 embed 进 App bundle，
+      #   装上去的 App 里没有 DeviceActivity 监控扩展 → Screen Time 监控**完全不会工作**。
+      #   （XcodeGen 对 app → app-extension 的依赖会自动建 "Embed Foundation Extensions" 阶段。）
+      - target: ActivityMonitorExtension
+        embed: true
+        codeSign: true
+      - target: ShieldConfiguration
+        embed: true
+        codeSign: true
+      - target: ShieldAction
+        embed: true
+        codeSign: true
+      # ★ K8 改：静态 framework → embed: false（见文件头「硬规则 2」）。
+      #   模拟器产物路径；真机要把 iosSimulatorArm64 换成 iosArm64（见 RUNBOOK.md）。
+      - framework: ../composeApp/build/bin/iosSimulatorArm64/debugFramework/ComposeApp.framework
+        embed: false
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.timereceipt.soft.ios
+        PRODUCT_NAME: TimeReceipt
+        INFOPLIST_FILE: TimeReceipt/Info.plist
+        CODE_SIGN_ENTITLEMENTS: TimeReceipt/TimeReceipt.entitlements
+        # ★ 提醒：仓库里**没有** Assets.xcassets，actool 会提示找不到 AppIcon（只是警告，不挡构建）。
+        #   要真图标：自建 Assets.xcassets + AppIcon AppIcon set。
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+
+  ActivityMonitorExtension:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "16.0"
+    sources:
+      - path: ActivityMonitorExtension
+      - path: Shared
+    info:
+      path: ActivityMonitorExtension/Info.plist
+      properties:
+        CFBundleDevelopmentRegion: zh_CN
+        CFBundleDisplayName: ActivityMonitorExtension
+        CFBundleShortVersionString: "0.1.0"
+        CFBundleVersion: "1"
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.deviceactivity-monitor
+          NSExtensionPrincipalClass: "$(PRODUCT_MODULE_NAME).ActivityMonitorExtension"
+    entitlements:
+      path: ActivityMonitorExtension/ActivityMonitorExtension.entitlements
+      properties:
+        com.apple.developer.family-controls: true
+        com.apple.security.application-groups:
+          - group.com.timereceipt.soft.ios
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.timereceipt.soft.ios.ActivityMonitorExtension
+        PRODUCT_NAME: ActivityMonitorExtension
+        INFOPLIST_FILE: ActivityMonitorExtension/Info.plist
+        CODE_SIGN_ENTITLEMENTS: ActivityMonitorExtension/ActivityMonitorExtension.entitlements
+
+  ShieldConfiguration:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "16.0"
+    sources:
+      - path: ShieldConfiguration
+      - path: Shared
+    info:
+      path: ShieldConfiguration/Info.plist
+      properties:
+        CFBundleDevelopmentRegion: zh_CN
+        CFBundleDisplayName: ShieldConfiguration
+        CFBundleShortVersionString: "0.1.0"
+        CFBundleVersion: "1"
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.shield-configuration
+          NSExtensionPrincipalClass: "$(PRODUCT_MODULE_NAME).ShieldConfiguration"
+    entitlements:
+      path: ShieldConfiguration/ShieldConfiguration.entitlements
+      properties:
+        com.apple.developer.family-controls: true
+        com.apple.security.application-groups:
+          - group.com.timereceipt.soft.ios
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.timereceipt.soft.ios.ShieldConfiguration
+        PRODUCT_NAME: ShieldConfiguration
+        INFOPLIST_FILE: ShieldConfiguration/Info.plist
+        CODE_SIGN_ENTITLEMENTS: ShieldConfiguration/ShieldConfiguration.entitlements
+
+  ShieldAction:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "16.0"
+    sources:
+      - path: ShieldAction
+      - path: Shared
+    info:
+      path: ShieldAction/Info.plist
+      properties:
+        CFBundleDevelopmentRegion: zh_CN
+        CFBundleDisplayName: ShieldAction
+        CFBundleShortVersionString: "0.1.0"
+        CFBundleVersion: "1"
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.shield-action
+          NSExtensionPrincipalClass: "$(PRODUCT_MODULE_NAME).ShieldAction"
+    entitlements:
+      path: ShieldAction/ShieldAction.entitlements
+      properties:
+        com.apple.developer.family-controls: true
+        com.apple.security.application-groups:
+          - group.com.timereceipt.soft.ios
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.timereceipt.soft.ios.ShieldAction
+        PRODUCT_NAME: ShieldAction
+        INFOPLIST_FILE: ShieldAction/Info.plist
+        CODE_SIGN_ENTITLEMENTS: ShieldAction/ShieldAction.entitlements
+
+schemes:
+  TimeReceipt:
+    build:
+      targets:
+        TimeReceipt: all
+    run:
+      config: Debug

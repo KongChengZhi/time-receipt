@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- debug 源集清单（不进正式包）。
+     T5 预览页：刻意不加 LAUNCHER intent-filter，避免与主 Activity 冲突；
+     用 adb shell am start -n com.timereceipt.app/.preview.ReceiptPreviewActivity 显式启动。
+     T4 验证工具：DebugConfigReceiver（DEBUG_SET / DEBUG_DUMP），exported=true 供 adb 广播，
+     同样不加 LAUNCHER。 -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- E2 修复（2026-12-06）：调试广播加 signature 级权限，设备上其它应用无法再静默改设置 / dump 账本。
+         adb 验证改用 run-as com.timereceipt.app am broadcast ...（或模拟器 adb root）；tools/ 旧脚本待更新。 -->
+    <permission
+        android:name="com.timereceipt.app.permission.DEBUG"
+        android:protectionLevel="signature" />
+
+    <application>
+        <activity
+            android:name="com.timereceipt.app.preview.ReceiptPreviewActivity"
+            android:exported="true"
+            android:label="T5 预览"
+            android:theme="@style/Theme.TimeReceipt" />
+
+        <receiver
+            android:name="com.timereceipt.app.debug.DebugConfigReceiver"
+            android:exported="true"
+            android:permission="com.timereceipt.app.permission.DEBUG">
+            <intent-filter>
+                <action android:name="com.timereceipt.app.DEBUG_SET" />
+                <action android:name="com.timereceipt.app.DEBUG_DUMP" />
+            </intent-filter>
+        </receiver>
+    </application>
+
+</manifest>

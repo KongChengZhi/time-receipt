@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 说明：依赖白名单不含 com.google.android.material，无法引用其
+     Theme.Material3.DayNight.NoActionBar 父主题；这里用框架 Material NoActionBar
+     主题做启动壳（透明系统栏），真正的 Material3 DayNight 配色由 Compose 侧
+     isSystemInDarkTheme() + darkColorScheme()/lightColorScheme() 承担（见 MainActivity）。 -->
+<resources>
+    <style name="Theme.TimeReceipt" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowBackground">@color/window_background</item>
+    </style>
+</resources>

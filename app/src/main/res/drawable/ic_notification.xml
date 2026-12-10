@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 通知小图标：白色小票轮廓 + 锯齿撕边，横线用 evenOdd 镂空 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M6,3 h12 v15 l-1.5,-1.5 -1.5,1.5 -1.5,-1.5 -1.5,1.5 -1.5,-1.5 -1.5,1.5 -1.5,-1.5 -1.5,1.5 z
+            M8,7 h8 v1.6 h-8 z
+            M8,10.5 h8 v1.6 h-8 z
+            M8,14 h5 v1.6 h-5 z" />
+</vector>

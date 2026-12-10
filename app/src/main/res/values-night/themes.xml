@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- B18 修复（2026-12-06，root）：深色启动壳；运行时系统栏外观仍由 enableEdgeToEdge 接管。 -->
+<resources>
+    <style name="Theme.TimeReceipt" parent="android:Theme.Material.NoActionBar">
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowBackground">@color/window_background</item>
+    </style>
+</resources>

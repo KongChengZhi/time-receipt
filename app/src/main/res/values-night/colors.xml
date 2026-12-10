@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- B18 修复（2026-12-06，root）：深色模式启动窗口底色 = 暗色 desk，消除白闪。 -->
+<resources>
+    <color name="window_background">#FF0F0E0D</color>
+</resources>

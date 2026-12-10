@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  形态 2（软拦截 + 计划记录）· Android 宿主清单。
+  ★ applicationId = com.timereceipt.soft，与已发布的形态 1（com.timereceipt.app）并存。
+  ★ namespace = com.timereceipt.soft，但源码包名沿用 com.timereceipt.kmp / com.timereceipt.app.*，
+    因此组件名一律写**全限定名**（相对名会按 namespace 解析 → 找不到类）。
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+
+    <!-- Android 11+ 枚举可启动应用（AppCatalogPort.listSelectableApps）必需 -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
+
+    <application
+        android:allowBackup="false"
+        android:label="时间小票 · 停顿"
+        android:supportsRtl="true"
+        android:theme="@android:style/Theme.Material.Light.NoActionBar">
+
+        <activity
+            android:name="com.timereceipt.kmp.MainActivity"
+            android:exported="true"
+            android:label="时间小票 · 停顿"
+            android:theme="@android:style/Theme.Material.Light.NoActionBar">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- ★ 形态 2 软拦截：检测「进入被管控应用」，弹一张写着用户自己目标的小票（可划走）。 -->
+        <service
+            android:name="com.timereceipt.app.service.SoftInterceptAccessibilityService"
+            android:exported="true"
+            android:label="时间小票 · 停顿"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/accessibility_service_config" />
+        </service>
+
+    </application>
+
+</manifest>

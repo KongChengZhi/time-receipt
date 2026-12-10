@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- T1 一次写到位；AGENTS.md 规则 3：此后任何任务不得改动本文件，UI 文案写在各自 Kotlin 里 -->
+<resources>
+    <string name="app_name">时间小票</string>
+
+    <string name="accessibility_service_label">时间小票 · 商品检测</string>
+    <string name="accessibility_service_description">检测当前前台商品（你管控的应用）的包名并累计消费时长，用于出示时间小票。仅读取前台包名，不读取任何窗口内容或文本。可在你管控的应用上方直接弹出一张小票，由你选择赊账或退货（可在应用内改为仅通知）。</string>
+
+    <string name="channel_receipt_light_name">小票通知</string>
+    <string name="channel_receipt_light_description">轻提醒：消费到线时出示一张小票，可撕票赊账或退货，不强制打断。</string>
+
+    <string name="channel_receipt_strong_name">打印催缴</string>
+    <string name="channel_receipt_strong_description">强提醒：打印式响铃与震动催缴，最长 30 秒自动停止，通知保留。</string>
+</resources>

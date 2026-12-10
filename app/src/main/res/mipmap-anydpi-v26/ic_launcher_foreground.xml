@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 自适应图标前景：一张带锯齿撕边的小票（无角色、无拟人形象，规格 §0 红线）。
+     矢量放在 mipmap-anydpi-v26 内是因为 T1 可写范围只含 drawable/ic_notification.xml；
+     minSdk=26，anydpi-v26 覆盖全部设备。图形位于 108dp 画布中央 66dp 安全区内。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- 票身 -->
+    <path
+        android:fillColor="@color/receipt_ink"
+        android:pathData="M36,28 h36 v44 l-4.5,-4 -4.5,4 -4.5,-4 -4.5,4 -4.5,-4 -4.5,4 -4.5,-4 -4.5,4 z" />
+    <!-- 票面横线（纸色，视觉上为镂空） -->
+    <path
+        android:fillColor="@color/ic_launcher_background"
+        android:pathData="M42,38 h24 v3 h-24 z
+            M42,47 h24 v3 h-24 z
+            M42,56 h15 v3 h-15 z" />
+</vector>

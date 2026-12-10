@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 小票纸底色（启动窗口与自适应图标背景） -->
+    <color name="window_background">#FBF6EC</color>
+    <color name="ic_launcher_background">#FBF6EC</color>
+    <!-- 票面墨色 -->
+    <color name="receipt_ink">#2A2622</color>
+</resources>

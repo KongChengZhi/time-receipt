@@ -1,0 +1,57 @@
+name: iOS 构建（macOS runner）
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+    paths:
+      - 'kmp/**'
+      - '.github/workflows/ios-build.yml'
+
+jobs:
+  build:
+    # macOS runner：私有仓按 10x 乘数计分钟
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 选 Xcode
+        run: sudo xcode-select -switch /Applications/Xcode_16.app
+
+      - name: 装 JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: 装 XcodeGen
+        run: brew install xcodegen
+
+      - name: 构建（模拟器，不签名）
+        run: |
+          cd kmp
+          ./gradlew :composeApp:linkDebugFrameworkIosSimulatorArm64
+          cd iosApp
+          xcodegen generate
+          xcodebuild build \
+            -project TimeReceipt.xcodeproj \
+            -scheme TimeReceipt \
+            -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: 上传产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: TimeReceipt-ios-simulator
+          path: kmp/iosApp/build/Build/Products/
+          retention-days: 14
+
+      - name: 归档构建日志
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-build-log
+          path: kmp/iosApp/build.log
+          retention-days: 7
