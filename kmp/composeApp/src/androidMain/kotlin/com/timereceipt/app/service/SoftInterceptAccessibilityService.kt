@@ -143,6 +143,11 @@ class SoftInterceptAccessibilityService : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        // ★ 2026-12-10 诊断：确认事件是否真的派发到本服务。
+        //   真机症状：dumpsys 显示服务已 Bound（eventTypes=TYPE_WINDOW_STATE_CHANGED、
+        //   无 Crashed），但切到被管控 App 时日志一条都没有 → 需要区分
+        //   「事件没到」与「到了但被过滤」。
+        Log.i(TAG, "a11y event type=" + (event?.eventType ?: -1) + " pkg=" + event?.packageName)
         if (event == null) return
         if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
         val pkg = event.packageName?.toString()
@@ -170,6 +175,8 @@ class SoftInterceptAccessibilityService : AccessibilityService() {
     // ---- 事件处理（跑在 worker 单线程上） ----
 
     private fun handleWindowEvent(pkg: String) {
+        // ★ 诊断：确认 worker 线程确实处理到事件
+        Log.i(TAG, "handle event pkg=" + pkg + " fg=" + foregroundPkg + " managed=" + settings.managedPackages.contains(pkg))
         if (!running) return
         // 系统层窗口：既不是「进入」也不是「离开」。
         if (SystemUiPackages.isSystemUi(pkg)) return
