@@ -42,6 +42,29 @@ iOS **没有** Android 那种「浮窗不挡触摸、点击穿透到下面的 Ap
 「划走」= 用户主动点了按钮（`dismissed=true`，`userInitiated=true`）。
 被系统关闭 App **不等于**用户被劝退 —— 用户是自己点的按钮。
 
+## 二 · ★ iOS 端被钉在 iOS 26+（2026-12-12 新增，物理限制）
+
+Compose Multiplatform 1.11.1 的 iOS 产物（`compose.ui` / uikit）里
+`CMPLayoutRegion.o` 引用了 **iOS 26 才有的** UIKit 类
+（`UIViewLayoutRegion` = `UIView.LayoutRegion`，Apple 文档：iOS 26.0+）：
+
+- 用 iOS 18.5 SDK（Xcode 16.4）链接 → `Undefined symbols for architecture arm64:
+  "_OBJC_CLASS_$_UIViewLayoutRegion"`
+- `.tbd` 里的符号带 `min-os: 26.0` → 部署目标低于 26 也一样找不到
+  → **部署目标必须 ≥ 26.0**
+
+⇒ **iOS 端需要 Xcode 26+ + iOS 26+ 的设备。**
+
+★ **代价（必须写进报告）**：iOS 端的数据**只能采自 iOS 26**，
+而 iOS 26 恰好是「Screen Time API 有已知回归」的版本（见 §八），
+原定的「用 iOS 18/19 交叉验证」**无法执行**
+→ **iOS 端数据可靠性本身是一个研究风险点**；Android 端不受影响。
+
+★ 若将来要让 iOS 端跑在 iOS 18/19 上，只能**降 Compose Multiplatform 版本**
+（及其配套的 Kotlin/AGP），那是另一个规模的工作，且会动到 commonMain 代码。
+
+---
+
 ## 三 · 决策 2：「不再打扰」的唯一实现点是撤盾，不是空文案卡
 
 ### 约束

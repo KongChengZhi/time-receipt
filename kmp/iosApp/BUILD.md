@@ -56,11 +56,11 @@ Apple 官方《Configuring Family Controls》：
 | 项 | 要求 |
 | --- | --- |
 | 系统 | macOS（Sonoma 及以上）。★ **模拟器包只支持 Apple Silicon**（arm64）：CMP 1.11.1 不发布 `iosX64` 变体 → framework 只有 arm64 → Intel Mac 上模拟器跑不了，**请直接走真机** |
-| Xcode | 15+，建议 16+（Xcode 16 起 Capabilities 里有 `Family Controls (Development)`） |
+| Xcode | ★ **26+（硬要求）**：Compose Multiplatform 1.11.1 的 iOS 产物引用了 **iOS 26 才有的** UIKit API（`UIView.LayoutRegion`）→ 用 Xcode 16/25 链接必然失败（`_OBJC_CLASS_$_UIViewLayoutRegion` 未定义）。Xcode 16 起 Capabilities 里有 `Family Controls (Development)` |
 | JDK | 21 |
 | XcodeGen | `brew install xcodegen` |
 | Apple 账号 | 付费 Apple Developer Program |
-| 一台 iPhone | iOS 16+（Screen Time API 必须真机验，模拟器行为不可信） |
+| 一台 iPhone | ★ **iOS 26+**（部署目标被钉在 26.0 → 装不进更早的系统）。Screen Time API 必须真机验，模拟器行为不可信 |
 
 ---
 
@@ -156,7 +156,7 @@ zip -qry TimeReceipt.ipa TimeReceipt.app
 
 | 风险 | 说明 |
 | --- | --- |
-| **iOS 26 的 Screen Time API 回归** | Apple 开发者论坛有开发者报告（2026-03，多个 Radar 未修复）：`DeviceActivity` 阈值不触发、`eventDidReachThreshold` 立即返回、`ApplicationToken` 随机化、用量数据出错 → **必须用 iOS 18/19 交叉验证**，别只在 iOS 26 上测 |
+| **iOS 26 的 Screen Time API 回归** | Apple 开发者论坛有开发者报告（2026-03，多个 Radar 未修复）：`DeviceActivity` 阈值不触发、`eventDidReachThreshold` 立即返回、`ApplicationToken` 随机化、用量数据出错。★ **原本的建议「用 iOS 18/19 交叉验证」现在做不到** —— app 的部署目标必须是 iOS 26.0（CMP 1.11.1 的限制），装不进更早的系统 → **iOS 端数据只能采自 iOS 26**，这是必须写进报告的研究风险点 |
 | **iOS 观测能力弱** | iOS 没有前台 App 检测 → 取不到实时前台时长 → 跨端只能比「弹了多少次 / 划走了多少次」 |
 | **干预强度与 Android 不同** | iOS 是「App 根本没启动」，Android 是「App 已起来再盖住」 |
 | **iOS 侧只在 CI 上编译过，从未在真机运行过** | 模拟器构建 + **真机 SDK 归档（未签名 .xcarchive）**已在 GitHub Actions 的 macOS runner 上跑通；但**没有签名、没装进任何 iPhone** → 第一次在 Mac 上签名/安装仍可能暴露环境问题，请把报错反馈给仓库 |

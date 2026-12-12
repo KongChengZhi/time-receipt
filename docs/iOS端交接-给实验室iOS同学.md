@@ -21,15 +21,18 @@
 | # | 需要什么 | 备注 |
 |---|---|---|
 | 1 | 一台 **Mac**（macOS Sonoma 及以上） | 学校机房的 Mac、实验室的机器都行 |
-| 2 | **Xcode 15+**（建议 16+） | Xcode 16 起 Capabilities 里有 Family Controls (Development) |
+| 2 | **Xcode 26+**（**这是硬要求**） | ★ Compose Multiplatform 1.11.1 的 iOS 产物引用了 **iOS 26 才有的** UIKit API（`UIView.LayoutRegion`）→ 用 Xcode 16/25 链接必然失败（`Undefined symbols for architecture arm64: _OBJC_CLASS_$_UIViewLayoutRegion`）。Xcode 16 起 Capabilities 里有 Family Controls (Development) |
 | 3 | **JDK 21** | brew install openjdk@21 |
 | 4 | **XcodeGen** | brew install xcodegen |
 | 5 | **付费 Apple Developer Program 账号**（99 美元/年） | ★ **免费 Personal Team 拿不到 Family Controls 能力** |
-| 6 | 一台 **iPhone**（iOS 16+） | Screen Time API 必须真机验，模拟器行为不可信 |
+| 6 | 一台 **iPhone（iOS 26+）** | ★ app 的部署目标被钉在 **iOS 26.0**（原因同上）→ 装不进 iOS 25 及更早的设备。Screen Time API 必须真机验，模拟器行为不可信 |
 | 7 | 账号里有 **Family Controls + App Groups** 能力 | 见 §3.2 |
 
 ★ **第 5 条是硬门槛**，且是 Apple 的制度限制，不是实现难度问题。
 开发/真机调试/TestFlight 内部测试**不需要**额外申请，直接开能力即可。
+
+★ **第 2、6 条也是硬要求**（Xcode 26+ / iOS 26+），原因见 §6.3 ——
+这一条对**研究结论**有影响，所以请务必按 §6.3 的说明记录你的设备 iOS 版本。
 
 ---
 
@@ -186,14 +189,20 @@ Android 上刚弹过票的 10 分钟内不再弹（COOLDOWN_MS）。
 （Android 侧的 10 分钟冷却照常生效 —— 这是**已知且记录在案**的两端差异，
 写报告时会说明，不影响各自内部的数据可比性。）
 
-### 6.3 iOS 26 上 Screen Time 可能整片失灵
+### 6.3 ★ iOS 端的 Screen Time 在 iOS 26 上有已知回归，而且**无法规避**
 
 Apple 开发者论坛 2026-03 有开发者报告（多个 Radar 未修复）：
 DeviceActivity 阈值不触发、eventDidReachThreshold 立即返回、
 ApplicationToken 随机化、用量数据出错。
 
-→ **如果你的 iPhone 是 iOS 26，请务必再借一台 iOS 18/19 的机器交叉验证**，
-否则分不清是代码问题还是系统回归。
+★ **原本的建议是「借一台 iOS 18/19 做交叉验证」** —— 但现在**做不到**：
+app 的部署目标必须是 **iOS 26.0**（§1 第 2 条），装不进 iOS 25 及更早的设备。
+
+→ 所以：**iOS 端采到的数据只能来自 iOS 26**，而 iOS 26 恰好是有上述回归的版本。
+→ **这是 iOS 端数据可靠性的研究风险点，报告里必须如实写明**（Android 端不受影响，
+  Android 上可以正常做 iOS 18/19 与 iOS 26 的交叉对比思路）。
+→ 你这边**不需要**额外去借旧设备；但请在回传时**务必写清设备的 iOS 版本号**
+  （设置 → 通用 → 关于本机 → iOS 版本），我们要把它记进数据说明。
 
 ---
 

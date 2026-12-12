@@ -330,6 +330,35 @@ Swift 侧能 import 的是自己那个 framework（`composeApp/build.gradle.kts`
 本轮修法：`TimeReceiptApp.swift` 直接删掉这行 import（该文件只用到本 target 内的
 `ComposeRootView()`，根本不需要 Compose 的 Swift 模块）。
 
+### 6.10 run #25：`_OBJC_CLASS_$_UIViewLayoutRegion` 未定义（**决定性的物理限制**）
+
+run #25（ARCHS 修成 arm64 之后）：模拟器与真机归档**同时**报同一个链接错误：
+
+    Undefined symbols for architecture arm64:
+      "_OBJC_CLASS_$_UIViewLayoutRegion", referenced from:
+           in ComposeApp[27](CMPLayoutRegion.o)
+
+**查证过程**：
+
+1. 先排除「部署目标太低」：日志里 `built for newer ... version (18.5) than being linked (16.0)`
+   只有 **1 条**（Kotlin/Native 自带的 ICU 库）→ **CMP 产物本身兼容 16.0**，
+   不是「产物要求更高导致被忽略」。
+2. 再查符号：`UIViewLayoutRegion` = `UIView.LayoutRegion`，
+   Apple 官方文档标注 **iOS 26.0+** → **iOS 18.5 SDK 里根本没有这个符号**。
+3. 结论：**CMP 1.11.1 的 iOS 产物引用了 iOS 26 的 API** →
+   - 需要 **iOS 26 SDK**（= Xcode 26）才能链接；
+   - `.tbd` 里该符号带 `min-os: 26.0` → **部署目标也必须 ≥ 26.0**。
+
+**修法**：
+
+- `project.yml`：`options.deploymentTarget.iOS` 与 `IPHONEOS_DEPLOYMENT_TARGET`
+  从 16.0 → **26.0**（4 个 target 全部）。
+- CI：新增「选最新的 Xcode」步骤（macos-15 镜像装了 Xcode 26.0.1–26.3，默认是 16.4）
+  → `sudo xcode-select -s /Applications/Xcode_<最新>.app`。
+
+★ **代价**：iOS 端只能跑在 **iOS 26+** → 「用 iOS 18/19 交叉验证规避 iOS 26 回归」
+这条**做不到** → 写进报告的研究风险点（见 `形态2-跨端差异与iOS物理限制.md` §二）。
+
 ★ 顺带核对了 Kotlin 侧导出名，确认对得上：
 `fun MainViewController(): UIViewController` 放在 `MainViewController.kt` →
 ObjC 类名 `MainViewControllerKt` → Swift 侧 `MainViewControllerKt.MainViewController()` ✓
