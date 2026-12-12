@@ -34,9 +34,21 @@ jobs:
           restore-keys: |
             gradle-kmp-ios-${{ runner.os }}-
 
-      - name: 确认 Xcode 版本
+      - name: 选最新的 Xcode 并确认版本
         run: |
+          set -e
+          # ★ macos-15 镜像里装了多个 Xcode（默认 16.4，最新 26.x）。
+          #   必须选 **Xcode 26**：Compose Multiplatform 1.11.1 的 iOS 产物引用了
+          #   **iOS 26 才有的** UIKit 类（UIViewLayoutRegion = UIView.LayoutRegion，
+          #   Apple 文档 iOS 26.0+）→ 用 iOS 18.5 SDK 链接必然报
+          #   "Undefined symbols for architecture arm64: _OBJC_CLASS_$_UIViewLayoutRegion"。
+          XCODE_VER=$(ls -d /Applications/Xcode_*.app 2>/dev/null \
+            | sed 's|.*/Xcode_||; s|\.app$||' \
+            | sort -t. -k1,1n -k2,2n -k3,3n | tail -1)
+          echo "选中 Xcode $XCODE_VER"
+          sudo xcode-select -s "/Applications/Xcode_${XCODE_VER}.app"
           xcodebuild -version
+          xcodebuild -showsdks | grep -i iphone || true
           echo "DEVELOPER_DIR=$DEVELOPER_DIR"
 
       - name: 装 JDK 21

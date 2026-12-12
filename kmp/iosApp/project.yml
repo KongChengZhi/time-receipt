@@ -18,7 +18,19 @@ name: TimeReceipt
 options:
   bundleIdPrefix: com.timereceipt.soft
   deploymentTarget:
-    iOS: "16.0"
+    # ★ 2026-12-12：16.0 → 26.0。
+    #   Compose Multiplatform 1.11.1 的 iOS 产物（compose.ui / uikit）里
+    #   `CMPLayoutRegion.o` 引用了 **iOS 26 才有的** UIKit 类：
+    #     UIViewLayoutRegion  =  UIView.LayoutRegion（Apple 文档：iOS 26.0+）
+    #   → 链接期必然失败（无论用哪个 SDK）：
+    #     Undefined symbols for architecture arm64:
+    #       "_OBJC_CLASS_$_UIViewLayoutRegion"
+    #   而 `.tbd` 里的符号带 `min-os: 26.0` → 部署目标低于 26 也一样找不到。
+    #   ⇒ iOS 端**需要 Xcode 26+ 且部署目标 ≥ 26.0**。
+    # ★ 代价（必须写进报告）：**iOS 端只能跑在 iOS 26+ 的设备上**，
+    #   因此「用 iOS 18/19 交叉验证以规避 iOS 26 的 Screen Time 回归」这条建议
+    #   在 iOS 端**无法执行** → iOS 数据可靠性本身是一个研究风险点。
+    iOS: "26.0"
   createIntermediateGroups: true
   groupSortPosition: top
   generateEmptyDirectories: true
@@ -26,7 +38,8 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    IPHONEOS_DEPLOYMENT_TARGET: "16.0"
+    # ★ 与 options.deploymentTarget.iOS 保持一致（26.0，见那里的说明）
+    IPHONEOS_DEPLOYMENT_TARGET: "26.0"
     CODE_SIGN_STYLE: Automatic
     ENABLE_USER_SCRIPT_SANDBOXING: NO
     # ★ 只编 arm64（2026-12-12 修链接失败）。
@@ -51,7 +64,7 @@ targets:
   TimeReceipt:
     type: application
     platform: iOS
-    deploymentTarget: "16.0"
+    deploymentTarget: "26.0"
     sources:
       - path: TimeReceipt
       - path: Shared
@@ -118,7 +131,7 @@ targets:
   ActivityMonitorExtension:
     type: app-extension
     platform: iOS
-    deploymentTarget: "16.0"
+    deploymentTarget: "26.0"
     sources:
       - path: ActivityMonitorExtension
       - path: Shared
@@ -152,7 +165,7 @@ targets:
   ShieldConfiguration:
     type: app-extension
     platform: iOS
-    deploymentTarget: "16.0"
+    deploymentTarget: "26.0"
     sources:
       - path: ShieldConfiguration
       - path: Shared
@@ -186,7 +199,7 @@ targets:
   ShieldAction:
     type: app-extension
     platform: iOS
-    deploymentTarget: "16.0"
+    deploymentTarget: "26.0"
     sources:
       - path: ShieldAction
       - path: Shared
