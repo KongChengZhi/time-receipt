@@ -271,3 +271,44 @@ run #16 的归档失败其实是**源码编译错误**（不是链接错误）�
 | `ios-build-logs` | `ios-build-logs`（不变，但**现在真的有 5 个日志文件**） |
 
 旧的 `ios-build-log`（`kmp/iosApp/build.log`）已删除 —— 那个文件路径早就不产出了。
+
+### 6.5 run #19 的真实结果（终于拿到日志之后）
+
+run #19（提交 `cca8a29`）：
+
+| 步骤 | 表面结论 | 真实 |
+|---|---|---|
+| 构建 framework（模拟器 + 真机两个切片） | success | ✓ 真的成功 |
+| 编译 iOS App（模拟器） | success | ❌ **BUILD FAILED**（2 个 Swift 错误） |
+| 归档 iOS 真机构建 | success | ❌ **ARCHIVE FAILED**（同样 2 个错误） |
+| 判定结果 | failure | ✓ 这次它抓到了（因为 .app 没产出） |
+
+★ **又是一个假绿**：`xcodebuild ... | tee log` 的管道退出码是 **tee 的 0**，
+xcodebuild 失败会被完全吃掉 → 步骤永远显示 success。
+→ 已给所有 xcodebuild / xcodegen 步骤加 `set -o pipefail`（提交 `e83da0f`）。
+
+**那 2 个错误**（模拟器与真机一模一样）：
+
+    ShieldConfiguration.swift:27:71: error: value of optional type 'ApplicationToken?' must be unwrapped to a value of type 'ApplicationToken'
+    ShieldConfiguration.swift:32:56: error: (同上)
+
+**根因**：`ManagedSettings.Application.token` 是**可选**的
+（`Application` 可以只按 bundle id 构造 → 那时根本没有 token），
+而 `MonitorPlan.index(ofToken:)` 要的是**非可选**的 `ApplicationToken`。
+`ShieldAction.swift` 早就写对了（先 `guard let token = token else { return }` 再用），
+只有 `ShieldConfiguration.swift` 直接把 `application.token` 塞进去了。
+
+★ **为什么会暴露出来**：W-J 为了修真机 SDK 的「cannot find type 'ApplicationToken' in scope」
+给 `MonitorPlan.swift` 加了 `import ManagedSettings` → `ApplicationToken` 从
+FamilyControls 那个换成了 ManagedSettings 那个 → 两边的可选性对不上，才炸出来。
+**两个修复是同一件事的两半**。
+
+### 6.6 两次「假绿」的共同教训
+
+| # | 假绿来源 | 修法 |
+|---|---|---|
+| 1 | 日志目录写错 → **归档步骤的真实错误从来没上传过** | 日志目录改工作区绝对路径 `$LOG_DIR`；每个步骤都写自己的日志；判定步骤把 5 个日志的 tail 全打出来 |
+| 2 | `xcodebuild \| tee` → **编译失败被管道吃掉** | 每个 xcodebuild / xcodegen 步骤加 `set -o pipefail` |
+
+★ 通用做法：**CI 里凡是用 `\|` 接 `tee`，必须配 `set -o pipefail`**，
+否则步骤的结论只反映 tee 的状态，不反映构建器的状态。
