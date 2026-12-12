@@ -140,8 +140,10 @@ zip -qry TimeReceipt.ipa TimeReceipt.app
 - [ ] **同一小时内连续进入 3 次 → 弹 3 次卡片**（盾常驻语义，这是最关键的一条）
 - [ ] 点「继续」→ **被管控 App 被关闭**（iOS 的 `.close` 语义；
       iOS 没有 Android 那种「穿透到下面的 App」）
-- [ ] 点「先记一下」→ 回到主 App 的计划页，决策已回流
-- [ ] 连续划走 3 次 → **撤盾，不再弹**
+- [ ] 点「先记一下」→ **主 App 回到前台时**跳到写计划页，决策已回流
+      （★ 已知降级：扩展拿不到 `extensionContext` → 没法立刻拉起主 App，
+      改为写 App Group + 主 App 回前台时消费；事件本身立刻回流）
+- [ ] 连续划走 3 次 → **撤盾，静默期内（30 分钟）不再弹，到期自动恢复**（惩罚为零）
 - [ ] 关掉总开关 → 撤盾
 
 ### 6.3 跨端一致性
@@ -157,7 +159,7 @@ zip -qry TimeReceipt.ipa TimeReceipt.app
 | **iOS 26 的 Screen Time API 回归** | Apple 开发者论坛有开发者报告（2026-03，多个 Radar 未修复）：`DeviceActivity` 阈值不触发、`eventDidReachThreshold` 立即返回、`ApplicationToken` 随机化、用量数据出错 → **必须用 iOS 18/19 交叉验证**，别只在 iOS 26 上测 |
 | **iOS 观测能力弱** | iOS 没有前台 App 检测 → 取不到实时前台时长 → 跨端只能比「弹了多少次 / 划走了多少次」 |
 | **干预强度与 Android 不同** | iOS 是「App 根本没启动」，Android 是「App 已起来再盖住」 |
-| **本代码从未被编译过** | iOS 侧 Kotlin 与 Swift 是在 Windows 上写的（Apple target 在 Windows 上不参与编译）→ **第一次在 Mac 上编译可能暴露编译级问题**，请把报错反馈给仓库 |
+| **iOS 侧只在 CI 上编译过，从未在真机运行过** | 模拟器构建 + **真机 SDK 归档（未签名 .xcarchive）**已在 GitHub Actions 的 macOS runner 上跑通；但**没有签名、没装进任何 iPhone** → 第一次在 Mac 上签名/安装仍可能暴露环境问题，请把报错反馈给仓库 |
 
 ---
 

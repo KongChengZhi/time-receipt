@@ -198,7 +198,12 @@ push 后自动在 macOS runner 上构建，产物在 Actions 页的 Artifacts。
 
 **要在 iPhone 上真机运行，需要一台 Mac + 一个付费 Apple ID**
 （Screen Time API 的 Family Controls entitlement 仅限付费账号，
-这是 Apple 的制度限制，不是实现问题）。完整说明见 **\`kmp/iosApp/BUILD.md\`**。
+这是 Apple 的制度限制，不是实现问题）。完整说明见 **`kmp/iosApp/BUILD.md`**。
+
+★ **有人要帮我们做 iOS 真机验证？** 直接把这份转发给他，照着做约 30 分钟：
+**`docs/iOS端交接-给实验室iOS同学.md`**
+（含 4 个 App ID 注册表、一条命令构建、Xcode 签名步骤、验收清单、
+「哪些现象是已知降级不是 bug」、以及要回传什么）。
 
 ---
 
@@ -213,8 +218,9 @@ push 后自动在 macOS runner 上构建，产物在 Actions 页的 Artifacts。
 | [形态 1 · 硬拦截 + 记账（release）](https://github.com/KongChengZhi/time-receipt/releases/download/v0.1.0-soft/time-receipt-1.0.0-release.apk) | 1.0.0 修复版（修了负一屏/搜索框误撤浮窗的 P0） |
 
 ★ 两个包**包名不同，可同机并存**（`com.timereceipt.soft` / `com.timereceipt.app`）。
-★ 形态 2 目前只有 Android 包；iOS 侧代码**已编译通过**（GitHub Actions run #12 全绿），
-但**尚未在真机运行过**（需 Mac + 付费 Apple ID）。
+★ 形态 2 目前只有 Android 包；iOS 侧代码**已编译通过**
+（GitHub Actions 的 macOS runner 上，模拟器构建 + 真机 SDK 未签名归档），
+但**尚未在真机运行过**（需 Mac + 付费 Apple ID → 见上一节的交接文档）。
 
 ---
 
