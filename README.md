@@ -198,7 +198,10 @@ push 后自动在 macOS runner 上构建，产物在 Actions 页的 Artifacts。
 
 **要在 iPhone 上真机运行，需要一台 Mac + 一个付费 Apple ID**
 （Screen Time API 的 Family Controls entitlement 仅限付费账号，
-这是 Apple 的制度限制，不是实现问题）。完整说明见 **`kmp/iosApp/BUILD.md`**。
+这是 Apple 的制度限制，不是实现问题）。
+★ 另外需要 **Xcode 26+** 与 **iOS 26+ 的设备**（Compose Multiplatform 1.11.1 的 iOS 产物
+引用了 iOS 26 才有的 UIKit API → 部署目标被钉在 26.0）。
+完整说明见 **`kmp/iosApp/BUILD.md`**。
 
 ★ **有人要帮我们做 iOS 真机验证？** 直接把这份转发给他，照着做约 30 分钟：
 **`docs/iOS端交接-给实验室iOS同学.md`**
