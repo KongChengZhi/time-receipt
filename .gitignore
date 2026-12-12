@@ -5,6 +5,9 @@ local.properties
 *.iml
 .idea/
 
+# ---- iOS 真机工程副本（脚本生成，framework 路径与模拟器切片不同）----
+kmp/iosApp/.devicebuild/
+
 # ---- APK 成品（要发布走 GitHub Release，不进仓库）----
 dist/
 *.apk

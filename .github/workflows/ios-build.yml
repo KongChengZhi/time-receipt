@@ -96,12 +96,8 @@ jobs:
         run: |
           mkdir -p "$LOG_DIR"
           cd kmp/iosApp
-          if [ -e .devicebuild ]; then echo "unexpected: .devicebuild already exists"; exit 1; fi
-          mkdir -p .devicebuild
-          cp -R TimeReceipt Shared ActivityMonitorExtension ShieldConfiguration ShieldAction .devicebuild/
-          sed 's|\.\./composeApp/build/bin/iosSimulatorArm64/debugFramework|../../composeApp/build/bin/iosArm64/releaseFramework|' project.yml > .devicebuild/project.yml
-          echo "===== device spec 的 framework 路径 =====" | tee "$LOG_DIR/device-spec.log"
-          grep -n 'ComposeApp.framework' .devicebuild/project.yml | tee -a "$LOG_DIR/device-spec.log"
+          # ★ 逻辑放在脚本里，CI 与本地 build-ios.sh --device 共用同一份实现
+          bash ./scripts/prepare-device-project.sh iosArm64/releaseFramework 2>&1 | tee "$LOG_DIR/device-spec.log"
 
       - name: 生成 Xcode 工程（真机）
         run: |
