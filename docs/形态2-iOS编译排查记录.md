@@ -106,3 +106,52 @@ unzip -q logs.zip && grep -nE '^e: |Could not resolve' *.log | head -30
 | 本机 Windows **编译不了 iOS** | iOS 改动**只能靠 CI 验证** → 改完必须 push 让 runner 跑 |
 | Actions 的 `/actions/jobs/<id>/logs` 对公开仓也**要管理员权限** | → 必须走 artifact 通道（已配好） |
 | 本机到 `services.gradle.org` 通 | Gradle 发行包能下，但 **Kotlin/Native 的 LLVM（151 MB）只在 macOS runner 上现下** |
+
+## 七 · 第 4 层的 14 条源码错误（run #10 暴露，run #12 修复验证）
+
+### 根因一：Kotlin 块注释**可嵌套**
+
+`AppGroupStore.kt` 的 KDoc 里写了：
+
+    /** App Group id（与 kmp/iosApp/*.entitlements 一致）。 */
+
+★ 其中的 `/*` **又开了一层块注释** → KDoc 末尾的 `*/` 只闭合了内层，
+外层一路开到文件末尾 → 整文件解析失败 → `AppGroupStore` 类对整个 iosMain 不可见
+→ **6 条 `Unresolved reference 'AppGroupStore'` 全是连锁反应**。
+
+修法：把路径写成「`kmp/iosApp` 下四个 target 的 `.entitlements`」（不出现斜杠+星号序列）。
+
+### 根因二：ObjC **分类成员**在 Kotlin/Native 里要显式 import
+
+★ **规律（14 条错误全部命中，无例外）**：
+
+- 能解析的 → ObjC **主接口**成员（`NSTimeZone.secondsFromGMTForDate`、
+  `UIApplication.sharedApplication`、`NSUserDefaults.*`）
+- 不能解析的 → **分类（category）成员**（`NSDateCreation`、`NSExtendedDate`、
+  `NSExtendedTimeZone`）
+
+分类成员在 Kotlin/Native 里被导入成 **Kotlin 扩展**，扩展必须显式 import 才在作用域内。
+
+    // 改前：import platform.Foundation.NSDate
+    // 改后：import platform.Foundation.*
+
+依据：Kotlin 官方文档「Extensions and category members」
+→ https://kotlinlang.org/docs/native-objc-interop.html#extensions-and-category-members
+
+### 根因三：两个成员在 ObjC 头文件里**根本不存在**
+
+| 写法 | 真相 | 改法 |
+| --- | --- | --- |
+| `UIApplication.openSettingsURLString` | 是 Swift 给全局常量 `UIApplicationOpenSettingsURLString` 套的壳 | 用同值字面量 `"app-settings:"` |
+| `UIAccessibility` | ObjC **没有这个类**；头文件给的是 C 函数 `UIAccessibilityIsReduceMotionEnabled(void)` | `import platform.UIKit.UIAccessibilityIsReduceMotionEnabled` |
+
+### 根因四：`@Volatile` 在 Kotlin/Native 上不存在
+
+commonMain 里 `@Volatile` 靠 JVM 默认导入解析到 `kotlin.jvm.Volatile` → Native 上没有。
+修法：显式 `import kotlin.concurrent.Volatile`（Kotlin 1.9 起的 common expect 注解，
+JVM 侧是 `kotlin.jvm.Volatile` 的 typealias，Native 侧是原生 volatile）。**不删注解、不改逻辑。**
+
+### 顺带修
+
+`IosClockPort.utcOffsetMinutes()` 原来把**分类属性** `secondsFromGMT` 当函数调用
+→ 改用主接口方法 `secondsFromGMTForDate(NSDate())`。
