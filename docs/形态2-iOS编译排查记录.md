@@ -334,3 +334,36 @@ Swift 侧能 import 的是自己那个 framework（`composeApp/build.gradle.kts`
 `fun MainViewController(): UIViewController` 放在 `MainViewController.kt` →
 ObjC 类名 `MainViewControllerKt` → Swift 侧 `MainViewControllerKt.MainViewController()` ✓
 （与 `ComposeRootView.swift` 里写的完全一致）。
+
+### 6.8 run #23/#24：Set→Array（编译）与 x86_64 链接失败（链接）
+
+**run #23（编译期）**：
+
+    ScreenTimeCoordinator.swift:186:41: error: cannot convert value of type 'Set<DeviceActivityName>' to expected argument type '[DeviceActivityName]'
+
+→ `DeviceActivityCenter.stopMonitoring(_:)` 要的是**数组**，而 `SoftSlots.allNames` 是 `Set`。
+修法：调用处 `Array(SoftSlots.allNames)`。
+
+**run #24（链接期）**：Swift 编译全过了，卡在链接：
+
+    ld: warning: ignoring file '.../iosSimulatorArm64/debugFramework/ComposeApp.framework/ComposeApp(...)': found architecture 'arm64', required architecture 'x86_64'
+    Undefined symbols for architecture x86_64:
+      "_OBJC_CLASS_$_ComposeAppComposeAppBridge", referenced from: in KotlinBridge.o
+      "_OBJC_CLASS_$_ComposeAppMainViewControllerKt", referenced from: in ComposeRootView.o
+
+**根因**：Xcode 给「iOS Simulator」默认编 **arm64 + x86_64** 两个切片，
+而 `ComposeApp.framework` **只有 arm64**（CMP 1.11.1 不再发布 `iosX64` 变体）
+→ x86_64 那一份找不到 Kotlin 符号。
+
+**修法**：`project.yml` 的 `settings.base` 加 `ARCHS: arm64`（真机本来就是 arm64）。
+★ **代价**：模拟器包只能跑在 **Apple Silicon** 上；Intel Mac 请直接走真机
+（`iosX64` 变体不存在，framework 根本编不出 x86_64）。
+
+### 6.9 ★ CI 顺序调整：一轮同时暴露两边的错误
+
+之前「模拟器构建」一失败，后面的真机归档就被**跳过** → 一轮 CI 只能暴露一边的错误，
+白白多花了好几轮（#19→#20→#22→#23→#24）。
+
+→ 已给「准备真机工程 / 生成 Xcode 工程（真机）/ 归档真机构建 / 判定结果」四个步骤
+加 `if: always()`：**模拟器失败也照样跑真机归档**，一轮就把两边的错误都暴露出来。
+判定步骤仍会同时检查两边的产物（缺一即判失败）。

@@ -29,6 +29,18 @@ settings:
     IPHONEOS_DEPLOYMENT_TARGET: "16.0"
     CODE_SIGN_STYLE: Automatic
     ENABLE_USER_SCRIPT_SANDBOXING: NO
+    # ★ 只编 arm64（2026-12-12 修链接失败）。
+    #   Xcode 给「iOS Simulator」默认编 **arm64 + x86_64** 两个切片，
+    #   而 ComposeApp.framework 只有 **arm64**（CMP 1.11.1 不再发布 iosX64 变体）
+    #   → x86_64 那一份链接时找不到 Kotlin 符号：
+    #     ld: ignoring file '...ComposeApp.framework/ComposeApp(...)': found architecture 'arm64', required architecture 'x86_64'
+    #     Undefined symbols for architecture x86_64:
+    #       "_OBJC_CLASS_$_ComposeAppComposeAppBridge"
+    #       "_OBJC_CLASS_$_ComposeAppMainViewControllerKt"
+    #   真机本来也是 arm64 → 全局钉成 arm64 最省事。
+    # ★ 代价：**模拟器包只能跑在 Apple Silicon 上**（Intel Mac 请直接走真机，
+    #   因为 iosX64 变体不存在，framework 根本编不出 x86_64）。
+    ARCHS: arm64
     # ★ K8 补：与手写 Info.plist 的 CFBundleDevelopmentRegion 保持一致（zh_CN）。
     DEVELOPMENT_LANGUAGE: zh_CN
     # ★ 团队 ID 是**本机/账号相关**的占位：在 Xcode 里 Signing & Capabilities 选你的付费账号即可，

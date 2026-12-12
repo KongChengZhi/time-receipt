@@ -91,6 +91,9 @@ jobs:
           echo "xcodebuild exit=${PIPESTATUS[0]}"
 
       - name: 准备真机工程（换 arm64 切片）
+        # ★ if: always()：模拟器构建失败也要继续跑真机路径，
+        #   否则一轮 CI 只能暴露一边的错误（这里已经因此多花了好几轮）。
+        if: always()
         # ★ 真机归档必须链接 **arm64 真机切片**的 ComposeApp.framework；
         #   project.yml 里写死的是模拟器切片 → 直接归档会在链接期报
         #   "building for iOS but linking in object file built for iOS Simulator"。
@@ -106,6 +109,7 @@ jobs:
           echo "prepare-device-project exit=${PIPESTATUS[0]}"
 
       - name: 生成 Xcode 工程（真机）
+        if: always()
         run: |
           set -o pipefail
           mkdir -p "$LOG_DIR"
@@ -114,6 +118,7 @@ jobs:
           echo "xcodegen exit=${PIPESTATUS[0]}"
 
       - name: 归档 iOS 真机构建（未签名）
+        if: always()
         # ★ 产出 .xcarchive：结构与真机包一致，只是**没有签名**。
         #   签名需要付费账号的证书 + 描述文件 → 由有 Mac 的人（或导师/实验室）完成。
         #   这样「编译能不能过」与「能不能签名分发」两件事被彻底分开。
@@ -144,6 +149,7 @@ jobs:
           ls -la *.zip 2>/dev/null || true
 
       - name: 判定结果
+        if: always()
         run: |
           echo "===== gradle.log (tail) ====="
           tail -60 "$LOG_DIR/gradle.log" 2>/dev/null || echo "(no gradle.log)"

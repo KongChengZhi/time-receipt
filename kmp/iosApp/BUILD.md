@@ -55,7 +55,7 @@ Apple 官方《Configuring Family Controls》：
 
 | 项 | 要求 |
 | --- | --- |
-| 系统 | macOS（Sonoma 及以上） |
+| 系统 | macOS（Sonoma 及以上）。★ **模拟器包只支持 Apple Silicon**（arm64）：CMP 1.11.1 不发布 `iosX64` 变体 → framework 只有 arm64 → Intel Mac 上模拟器跑不了，**请直接走真机** |
 | Xcode | 15+，建议 16+（Xcode 16 起 Capabilities 里有 `Family Controls (Development)`） |
 | JDK | 21 |
 | XcodeGen | `brew install xcodegen` |
