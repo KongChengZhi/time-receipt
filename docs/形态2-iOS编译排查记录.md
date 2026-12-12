@@ -312,3 +312,25 @@ FamilyControls 那个换成了 ManagedSettings 那个 → 两边的可选性对�
 
 ★ 通用做法：**CI 里凡是用 `\|` 接 `tee`，必须配 `set -o pipefail`**，
 否则步骤的结论只反映 tee 的状态，不反映构建器的状态。
+
+### 6.7 run #22：主 App target 的第一个错误（`no such module 'ComposeUIViewController'`）
+
+run #22（提交 `4610fd2`）：模拟器构建如实报 failure（pipefail 生效 ✓），
+错误只有一条：
+
+    TimeReceiptApp.swift:2:8: error: no such module 'ComposeUIViewController'
+
+**根因**：`ComposeUIViewController` 是 Compose Multiplatform 的 **Kotlin 侧 API 名**
+（`androidx.compose.ui.window.ComposeUIViewController`），**不是 Swift 可 import 的模块**。
+Swift 侧能 import 的是自己那个 framework（`composeApp/build.gradle.kts` 的 `baseName = "ComposeApp"`）。
+
+★ **K8 当年修过同一个坑，但只改了 `ComposeRootView.swift`，漏了 `TimeReceiptApp.swift`**
+（`kmp/iosApp/README.md` 的改动清单里写着「`ComposeRootView.swift` 的 import 改成 ComposeApp」）。
+→ 教训：**同一个错误模式要在全仓 grep 一遍**，不能只修报错的那一处。
+本轮修法：`TimeReceiptApp.swift` 直接删掉这行 import（该文件只用到本 target 内的
+`ComposeRootView()`，根本不需要 Compose 的 Swift 模块）。
+
+★ 顺带核对了 Kotlin 侧导出名，确认对得上：
+`fun MainViewController(): UIViewController` 放在 `MainViewController.kt` →
+ObjC 类名 `MainViewControllerKt` → Swift 侧 `MainViewControllerKt.MainViewController()` ✓
+（与 `ComposeRootView.swift` 里写的完全一致）。

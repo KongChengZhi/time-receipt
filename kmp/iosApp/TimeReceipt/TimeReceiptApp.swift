@@ -1,5 +1,10 @@
 import SwiftUI
-import ComposeUIViewController
+// ★ 2026-12-12 修：`ComposeUIViewController` 是 Compose Multiplatform 的
+//   **Kotlin 侧 API 名**（androidx.compose.ui.window.ComposeUIViewController），
+//   **不是 Swift 可 import 的模块** → 真机 SDK 直接报 "no such module 'ComposeUIViewController'"。
+//   本文件只用到本 target 内的 `ComposeRootView()`（SwiftUI View），
+//   真正需要 Kotlin 符号的是 `ComposeRootView.swift`，它 import 的是 `ComposeApp`（framework baseName）。
+//   K8 当年改了 ComposeRootView.swift，漏了这个文件。
 import FamilyControls
 
 /// 时间小票 · iOS 主 App 入口。
