@@ -204,3 +204,70 @@ JVM 侧是 `kotlin.jvm.Volatile` 的 typealias，Native 侧是原生 volatile）
 run #8 那次「第 7/8/9 步全 success、只有判定步骤 failure」不是巧合 ——
 **Kotlin 与 Swift 当时就能编译**，真正卡住的是依赖解析（`iosX64`）。
 把 `iosX64` 去掉后，剩下的就只有源码错误这一层了。
+
+---
+
+## 六 · 2026-12-12 追加：真机归档（archive）失败的三层原因
+
+### 6.1 先修一个「让我们连着两次都在盲猜」的 bug：归档日志从来没上传过
+
+run #16 / run #18 都挂在**归档 iOS 真机构建**这一步（`xcodebuild archive`），
+但两次都**拿不到归档日志** → 只能靠猜。
+
+根因在 workflow 里的日志路径：
+
+| 步骤 | 原来的写法 | 实际落点 | 结果 |
+|---|---|---|---|
+| 构建 framework | `mkdir -p ci-logs`（仓库根）→ `cd kmp` → `tee ../ci-logs/gradle.log` | 仓库根 `ci-logs/` | ✅ 正常 |
+| 生成 Xcode 工程 | `mkdir -p ../ci-logs`（**仓库根的上一级**）→ `cd kmp/iosApp` → `tee ../ci-logs/xcodegen.log` | `kmp/ci-logs/`（**不存在**） | ❌ tee 静默失败 |
+| 编译 App / 归档 | 同上 | 同上 | ❌ 同上 |
+
+→ 只有 `gradle.log` 进了 artifact（run #18 的 `ios-build-logs` 只有 4,354 B = 一个文件）。
+
+**修法**：日志目录改成工作区绝对路径 `LOG_DIR=${{ github.workspace }}/ci-logs`，
+所有步骤统一用 `"$LOG_DIR/xxx.log"`，并在「判定结果」里把四个日志的 tail 全部打出来。
+
+> **元教训**：CI 的失败证据必须先保证能拿到，否则后面所有判断都是猜。
+> 这次连续两轮（#16 / #18）都在盲猜，就是因为「上传日志」这一步自己也坏了。
+
+### 6.2 第二层：真机 SDK 兜不住隐式 framework 解析（run #16 的 14 条真实错误）
+
+run #16 的归档失败其实是**源码编译错误**（不是链接错误）：
+模拟器 SDK 能靠 umbrella header 兜住隐式 import，**真机 SDK 兜不住**：
+
+| 错误 | 修法 |
+|---|---|
+| `cannot find type 'ApplicationToken' in scope` | `project.yml` 显式声明 4 个系统框架 sdk 依赖 + Swift 侧 `import ManagedSettings` |
+| `'NSUserDefaults' has been renamed to 'UserDefaults'` | 全部改 `UserDefaults` |
+| `cannot find 'extensionContext' in scope` | `ShieldActionDelegate` 继承 `NSObject`，**没有** `extensionContext` → 改写 App Group（`ios.pending_deeplink`）+ 主 App 回前台时消费 |
+| `cannot convert value of type 'CFNotificationName' to expected argument type 'CFString'` | `CFNotificationCenterAddObserver` 的 name 走 C 原型 → 传 `name as CFString` |
+| `a C function pointer may only be created from a closure with no captures` | Darwin 通知的 observer 改成「保活盒 + 无捕获 trampoline」 |
+
+以上由 W-J 修（提交 `3b9e57f`）。本机无 Xcode，**编译结果未验证**，由 CI 判定。
+
+### 6.3 第三层：真机归档必须链接 arm64 真机切片
+
+`project.yml` 里 framework 路径写死的是**模拟器**切片：
+
+    ../composeApp/build/bin/iosSimulatorArm64/debugFramework/ComposeApp.framework
+
+直接拿它做 `xcodebuild archive -destination 'generic/platform=iOS'` 会在链接期报
+「built for iOS Simulator which is not the architecture being linked」。
+
+**修法**（提交 `cca8a29`）：
+
+- Gradle 一次构建**两个**切片：`linkDebugFrameworkIosSimulatorArm64` + `linkReleaseFrameworkIosArm64`；
+- 真机工程用**副本 + sed** 生成：把源码目录整体复制到 `kmp/iosApp/.devicebuild/`，
+  用 sed **只改 framework 路径**（`../composeApp/...` → `../../composeApp/...`，且换成 iosArm64/releaseFramework），
+  在副本里跑 `xcodegen generate` + `xcodebuild archive`；
+  - 不用环境变量 / 不拆两份 spec → 不依赖 XcodeGen 的未验证特性；
+  - 不用 `FRAMEWORK_SEARCH_PATHS` → 保留已验证过的 project.yml 结构（静态 framework + `embed: false`）。
+
+### 6.4 产物名变了
+
+| 旧 | 新 |
+|---|---|
+| `TimeReceipt-ios-simulator` | `TimeReceipt-ios-build`（模拟器产物 zip + 真机 xcarchive zip + 两个 framework 切片） |
+| `ios-build-logs` | `ios-build-logs`（不变，但**现在真的有 5 个日志文件**） |
+
+旧的 `ios-build-log`（`kmp/iosApp/build.log`）已删除 —— 那个文件路径早就不产出了。

@@ -105,3 +105,25 @@ git push -u origin main
 2. 用 Git LFS 存字体 → 仓库历史里只留指针，clone 更快（需要 GitHub LFS，且 clone 要额外拉 LFS）
 
 **不着急**：170 MB 对 GitHub 公开仓库完全可接受。
+
+## 五 · 本机推不上去时（网络 / SSL）
+
+2026-12-12 实测：本机到 `github.com` 的路由**时通时不通**（DNS 解析到 `20.205.243.166`，
+那个 IP 基本超时；而 `api.github.com` 一直正常 —— 所以「API 能调 ≠ git 能推」）。
+同时 `D:/Git/etc/gitconfig` 里 `http.sslBackend=openssl`，
+而当前 Git for Windows **只带 schannel 后端** → 一旦真的连上就会报
+`Unsupported SSL backend 'openssl'`。
+
+**一次性修好**（仓库级 local config，**不进版本库**）：
+
+    git config http.sslBackend schannel
+    git config credential.username KongChengZhi
+    git config credential.useHttpPath false
+
+**还是连不上时，指定能通的 GitHub IP**
+（curl 实测可用：140.82.112.4 / 140.82.113.4 / 140.82.114.4 / 20.27.177.113 / 20.200.245.247）：
+
+    git -c http.curloptResolve=github.com:443:140.82.112.4 push origin main
+
+**push 失败不会丢提交** —— 本地提交还在，`git log` 看得见，稍后重试即可。
+（2026-12-12 实测：连续 4 次失败后，第 5 次直接成功。）
