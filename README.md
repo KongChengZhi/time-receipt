@@ -202,6 +202,20 @@ push 后自动在 macOS runner 上构建，产物在 Actions 页的 Artifacts。
 
 ---
 
+## 下载
+
+**可运行包在 [Releases](https://github.com/KongChengZhi/time-receipt/releases) 里**
+（不放仓库里，避免仓库体积膨胀）。
+
+| 包 | 说明 |
+| --- | --- |
+| [形态 2 · 软拦截（调试版）](https://github.com/KongChengZhi/time-receipt/releases/download/v0.1.0-soft/time-receipt-0.1.0-soft-debug.apk) | 软拦截 + 计划记录，**Android 真机已验证** |
+| [形态 1 · 硬拦截 + 记账（release）](https://github.com/KongChengZhi/time-receipt/releases/download/v0.1.0-soft/time-receipt-1.0.0-release.apk) | 1.0.0 修复版（修了负一屏/搜索框误撤浮窗的 P0） |
+
+★ 两个包**包名不同，可同机并存**（`com.timereceipt.soft` / `com.timereceipt.app`）。
+★ 形态 2 目前只有 Android 包；iOS 侧代码**已编译通过**（GitHub Actions run #12 全绿），
+但**尚未在真机运行过**（需 Mac + 付费 Apple ID）。
+
 ---
 
 ## 安装
