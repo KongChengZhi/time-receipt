@@ -61,6 +61,8 @@ public final class ScreenTimeCoordinator: NSObject, ObservableObject {
         drainPendingEvents()
         drainSoftEvents()
         consumePendingDecision()
+        // ★ 形态 2：扩展写下的待打开深链（扩展里没有 extensionContext → 由主 App 代劳）。
+        consumePendingDeepLink()
         // ★ 形态 2：按 Kotlin 写下的决定装盾（被管控应用 → 盾常驻）。
         SoftArming.apply()
     }
@@ -70,6 +72,7 @@ public final class ScreenTimeCoordinator: NSObject, ObservableObject {
         drainPendingEvents()
         drainSoftEvents()
         consumePendingDecision()
+        consumePendingDeepLink()
         enforceGrace()
         // ★ 形态 2：回到前台时按 Kotlin 的决定维护盾牌集合（盾常驻 / 该撤的撤）。
         SoftArming.apply()
@@ -386,6 +389,17 @@ public final class ScreenTimeCoordinator: NSObject, ObservableObject {
         }
     }
 
+    /// 消费扩展写下的「待打开深链」。
+    ///
+    /// ★ 为什么需要它：ShieldAction 扩展（`ShieldActionDelegate`，继承 NSObject）
+    ///   **拿不到 `extensionContext`** → 没法在扩展里 `open(url)`；
+    ///   → 扩展把深链写进 App Group，主 App 回到前台时取走并打开（功能等价）。
+    public func consumePendingDeepLink() {
+        guard let url = SharedState.shared.pendingDeepLink() else { return }
+        SharedState.shared.clearPendingDeepLink()
+        handleDeepLink(url)
+    }
+
     // MARK: - Darwin 通知
 
     /// 监听选择变化（用户改选 → 落盘 + 重排监控 + 通知 Kotlin）。
@@ -406,6 +420,13 @@ public final class ScreenTimeCoordinator: NSObject, ObservableObject {
         DarwinNotify.observe(DarwinNotify.shieldDecision) {
             DispatchQueue.main.async {
                 self.consumePendingDecision()
+            }
+        }
+        // ★ 形态 2：软拦截事件（ShieldAction 扩展写队列 + 发通知）。
+        DarwinNotify.observe(DarwinNotify.softEvent) {
+            DispatchQueue.main.async {
+                self.drainSoftEvents()
+                self.consumePendingDeepLink()
             }
         }
     }

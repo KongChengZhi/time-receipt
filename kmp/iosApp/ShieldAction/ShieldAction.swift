@@ -68,8 +68,14 @@ final class ShieldAction: ShieldActionDelegate {
             record(kind: .recordPlan, token: token)
             unshieldIfBlocked(token: token)
             completionHandler(.close)
+            // ★ **这里不能 open(url)**：`ShieldActionDelegate` 继承 `NSObject`，
+            //   不是 `NSExtensionContextProvider` → 扩展里**没有 `extensionContext`**
+            //   （真机 SDK 直接报 "cannot find 'extensionContext' in scope"）。
+            //   ★ 等价做法：把「要打开的深链」写进 App Group → 主 App 回到前台时取走并打开
+            //   （见 ScreenTimeCoordinator.consumePendingDeepLink）；
+            //   事件本身仍由 record() 写入队列 + Darwin 通知 → 主 App 转交 Kotlin。
             if let url = DeepLink.planURL(appId: appIdOf(token)) {
-                extensionContext?.open(url, completionHandler: nil)
+                SharedState.shared.setPendingDeepLink(url)
             }
         default:
             // 次级菜单项（官方还有 submenu 相关 action）→ 系统不需要额外动作。

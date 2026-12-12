@@ -1,5 +1,11 @@
 import Foundation
 import FamilyControls
+// ★ `ApplicationToken`（= `Token<Application>`）声明在 **ManagedSettings** 框架，
+//   **不是** FamilyControls —— 只 import FamilyControls 时真机 SDK 报
+//   「cannot find type 'ApplicationToken' in scope」。
+//   官方文档：https://developer.apple.com/documentation/managedsettings/applicationtoken
+//   （typealias ApplicationToken = Token<Application>，iOS 15.0+，模块 = Managed Settings）。
+import ManagedSettings
 
 /// 监控计划：主 App 排监控时落盘，扩展按它把「阈值事件」映射回「具体哪个应用」。
 ///

@@ -4,7 +4,7 @@ import Foundation
 ///
 /// ★ 与 K3（`com.timereceipt.app.data.AppGroupStore`）的约定：
 /// - 同一个 App Group id：`group.com.timereceipt.soft.ios`（形态 2 新 id）；
-/// - 同一个底层存储：`NSUserDefaults(suiteName:)`；
+/// - 同一个底层存储：`UserDefaults(suiteName:)`；
 /// - 键位分层：**Kotlin 侧自有键**（`enabled` / `managed_packages` / `grace_until_*` …，K3 定义）
 ///   与 **iOS 平台层自有键**（一律以 `ios.` 前缀）互不覆盖。
 ///
@@ -63,6 +63,13 @@ public enum TimeReceiptGroup {
     ///   所以「下标」不能直接取自 Set 的枚举顺序 —— 必须由排监控的一方
     ///   把当时的 token 列表**连同下标一起落盘**，扩展只按落盘的下标取。
     public static let monitorPlanKey = "ios.monitor_plan"
+
+    /// 待打开的深链（URL 字符串）—— **扩展写、主 App 消费**。
+    ///
+    /// ★ 为什么需要它：Screen Time 的 ShieldAction 扩展继承 `ShieldActionDelegate`
+    ///   （NSObject），**拿不到 `extensionContext`** → 扩展里没法 `open(url)`。
+    ///   → 扩展把「要打开的深链」写进 App Group，主 App 回到前台时取走并打开（功能等价）。
+    public static let pendingDeepLinkKey = "ios.pending_deeplink"
 
     /// 事件队列上限（防止扩展疯狂写事件把 App Group 撑爆）。
     public static let eventQueueLimit = 64
@@ -193,7 +200,7 @@ public struct PendingDecision: Codable, Equatable {
 
 /// 跨进程共享状态的读写门面。
 ///
-/// 线程模型：`NSUserDefaults` 本身线程安全；**复合读改写**（事件队列、待处理决策）
+/// 线程模型：`UserDefaults` 本身线程安全；**复合读改写**（事件队列、待处理决策）
 /// 用一把进程内的串行锁保护，跨进程靠「先读后写 + 单一写者」约定
 /// （扩展写事件，主 App 消费后清空）。
 public final class SharedState {
@@ -201,7 +208,9 @@ public final class SharedState {
     /// 全局单例（4 个 target 各自一份，指向同一个 App Group）。
     public static let shared = SharedState()
 
-    private let defaults: NSUserDefaults
+    /// ★ Swift 5 起 `NSUserDefaults` 已重命名为 `UserDefaults`
+    ///   （真机 SDK 直接报 "'NSUserDefaults' has been renamed to 'UserDefaults'"）。
+    private let defaults: UserDefaults
     private let lock = NSLock()
     /// App Group 是否真的拿到了（false = entitlement / 签名没配好）。
     public let isGroupAvailable: Bool
@@ -337,5 +346,29 @@ public final class SharedState {
     public func clearPendingDecision() {
         removeObject(forKey: TimeReceiptGroup.pendingDecisionKey)
         removeObject(forKey: TimeReceiptGroup.pendingDecisionAtKey)
+    }
+
+    // MARK: - 待打开深链（扩展 → 主 App）
+
+    /// 写一条待打开的深链（传 nil = 清掉）。
+    ///
+    /// ★ 存**字符串**而不是 URL：`UserDefaults` 对 URL 的序列化不如字符串稳。
+    public func setPendingDeepLink(_ url: URL?) {
+        guard let url = url else {
+            removeObject(forKey: TimeReceiptGroup.pendingDeepLinkKey)
+            return
+        }
+        setString(url.absoluteString, forKey: TimeReceiptGroup.pendingDeepLinkKey)
+    }
+
+    /// 读待打开的深链（消费后应立刻 clearPendingDeepLink，避免重复打开）。
+    public func pendingDeepLink() -> URL? {
+        guard let raw = string(forKey: TimeReceiptGroup.pendingDeepLinkKey) else { return nil }
+        return URL(string: raw)
+    }
+
+    /// 清掉待打开的深链。
+    public func clearPendingDeepLink() {
+        removeObject(forKey: TimeReceiptGroup.pendingDeepLinkKey)
     }
 }
