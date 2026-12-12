@@ -28,6 +28,10 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+// ★ common 版的 volatile：kotlin.jvm.Volatile 只在 JVM 上存在（commonMain 隐式导入），
+//   Kotlin/Native 上不存在 → 编译报 "Unresolved reference 'Volatile'"（run #10 实测）。
+//   kotlin.concurrent.Volatile 是 1.9 起的 common expect 注解，JVM/Native 都有效。
+import kotlin.concurrent.Volatile
 
 /** 界面用的整体状态快照。 */
 data class UiState(
@@ -128,7 +132,7 @@ class MainViewModel(
     private var appsLoaded = false
 
     /** 应用清单缓存（枚举一次即可，每次刷新都查 PackageManager 太重）。 */
-    @Volatile
+    @Volatile // kotlin.concurrent.Volatile：JVM 上映射到 kotlin.jvm.Volatile，Native 上是原生 volatile
     private var appsCache: List<ManagedApp>? = null
     private var refreshJob: Job? = null
 

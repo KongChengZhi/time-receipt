@@ -14,10 +14,17 @@ import platform.UIKit.UIApplication
  *     所以 Screen Time 那一项只能返回 false；
  *   - 能做的只有跳本应用的设置页（通知授权在这里）。
  *
- * ⚠️ 未验证：Kotlin/Native 的 UIApplication 签名（openURL / openSettingsURLString）
- *   在本机无法编译核对，需在 Mac 上过一遍。
+ * ★ 为什么不用 `UIApplication.openSettingsURLString`：
+ *   这个成员在 **ObjC 头文件里根本不存在** —— 它只是 Swift 侧给全局常量
+ *   `UIApplicationOpenSettingsURLString`（UIApplication.h:527，`NSString *const`）
+ *   套的一层壳。Kotlin/Native 只认 ObjC 头文件 → run #10 报
+ *   "Unresolved reference 'openSettingsURLString'"。
+ *   该常量的值恒为 "app-settings:"，这里直接用字面值。
  */
 internal object IosAppSettings {
+
+    /** 与 ObjC 常量 `UIApplicationOpenSettingsURLString` 同值（"app-settings:"）。 */
+    private const val SETTINGS_URL = "app-settings:"
 
     /**
      * 打开本应用的设置页。
@@ -25,8 +32,16 @@ internal object IosAppSettings {
      * @return true = 已发起跳转（不代表用户到了那一页）；false = 打不开。
      */
     fun openAppSettings(): Boolean {
-        val url = NSURL.URLWithString(UIApplication.openSettingsURLString) ?: return false
-        UIApplication.sharedApplication.openURL(url, options = emptyMap(), completionHandler = null)
+        val url = NSURL.URLWithString(SETTINGS_URL) ?: return false
+        // options 的类型是 `Map<Any?, *>`（ObjC: NSDictionary<UIApplicationOpenExternalURLOptionsKey, id> *；
+        // Kotlin/Native 不保留 ObjC 轻量泛型，键退化成 Any?），值类型是星投影
+        // → 空 map 必须显式给出 K/V，否则报
+        // "Cannot infer type for type parameter 'V'"（run #10 实测）。
+        UIApplication.sharedApplication.openURL(
+            url,
+            options = emptyMap<Any?, Any>(),
+            completionHandler = null
+        )
         return true
     }
 }

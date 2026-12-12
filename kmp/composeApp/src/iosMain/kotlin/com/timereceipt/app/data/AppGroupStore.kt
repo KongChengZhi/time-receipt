@@ -5,7 +5,9 @@ import platform.Foundation.NSUserDefaults
 /**
  * iOS 生产环境实现：App Group 共享的 `NSUserDefaults`。
  *
- * App Group id = `group.com.timereceipt.soft.ios`（与 `kmp/iosApp/*.entitlements` 里配置的四个 target 一致），
+ * App Group id = `group.com.timereceipt.soft.ios`（与 `kmp/iosApp` 下四个 target 的
+ * `.entitlements` 里配置的一致），
+ *
  * 这样主 App 与扩展（widget 等）能读到同一份账本/设置。
  *
  * 与 Android `SharedPrefsStore` 的差别：
@@ -15,6 +17,9 @@ import platform.Foundation.NSUserDefaults
  *
  * ⚠️ **本文件在 Windows 上不会被编译**（iOS target 由 `hostIsMac` 守卫），
  * 且 Foundation 桥接行为**未在真机/模拟器上验证过**，需在 macOS 上跑一次构建 + 实机回归。
+ *
+ * ⚠️ 注释里**不要写「斜杠 + 星号 + 文件名」这种路径写法**：Kotlin 的块注释**可嵌套**，
+ *   注释里再出现一次斜杠星号会再开一层注释，导致整文件 "Unclosed comment"（run #10 实测）。
  */
 class AppGroupStore(
     private val defaults: NSUserDefaults =
@@ -97,7 +102,7 @@ class AppGroupStore(
     }
 
     companion object {
-        /** App Group id（与 kmp/iosApp/*.entitlements 一致）。 */
+        /** App Group id（与 `kmp/iosApp` 下四个 target 的 `.entitlements` 一致）。 */
         const val APP_GROUP_ID = "group.com.timereceipt.soft.ios"
     }
 }
