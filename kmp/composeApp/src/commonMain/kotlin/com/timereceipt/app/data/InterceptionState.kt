@@ -51,6 +51,8 @@ class InterceptionState(private val kv: KeyValueStore) {
      *   - > 0：**静默期自动恢复** —— 连续划走达上限、且距最近一次划走已经
      *     超过静默期（[SoftDecisionRules.DISMISSAL_SILENCE_MS]）→ 计数归零
      *     （新的一段），返回 0。**惩罚为零：不会永久封死。**
+     *     ★ 旧版本遗留的计数（达上限但没有划走时间戳）同样在这里归零 ——
+     *     旧计数没有时间语义，不该在新规则里变成永久惩罚。
      *   - 0（拿不到时间信息，iOS 兼容路径）→ 不做恢复，原样返回。
      */
     fun consecutiveDismissals(appId: String, nowMs: Long = 0L): Int {

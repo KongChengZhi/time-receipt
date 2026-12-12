@@ -124,7 +124,9 @@ object SoftDecisionRules {
      * - 划走次数未达 [limit] → 不在静默期；
      * - 达上限但**拿不到时间信息**（[nowMs] <= 0，iOS 兼容路径）
      *   → 保守静默，直到用户重新写计划（既有链路会清零划走计数）；
-     * - 达上限但没有划走时间戳（[lastDismissedAtMs] <= 0）→ 保守静默；
+     * - 达上限但**没有划走时间戳**（[lastDismissedAtMs] <= 0）→ **不静默**：
+     *   这种计数只可能来自旧版本（旧版没有时间语义）→ 不继承旧惩罚（惩罚为零），
+     *   数据层会把它归零重来。
      * - 距最近一次划走**恰好**等于静默期 → 静默期已过，可以弹（自动恢复）；
      * - 设备时间被往回调 → 保守按仍在静默期。
      */
@@ -136,8 +138,11 @@ object SoftDecisionRules {
         silenceMs: Long = DISMISSAL_SILENCE_MS
     ): Boolean {
         if (dismissCount < limit) return false
+        // 拿不到时间信息（iOS 兼容路径）→ 保守静默，等用户重新写计划。
         if (nowMs <= 0L) return true
-        if (lastDismissedAtMs <= 0L) return true
+        // ★ 没有划走时间戳 → **不静默**：这种计数只可能来自旧版本
+        //   （旧版没有时间语义）→ 不继承旧惩罚（惩罚为零），由数据层归零重来。
+        if (lastDismissedAtMs <= 0L) return false
         if (nowMs <= lastDismissedAtMs) return true
         return (nowMs - lastDismissedAtMs) < silenceMs
     }

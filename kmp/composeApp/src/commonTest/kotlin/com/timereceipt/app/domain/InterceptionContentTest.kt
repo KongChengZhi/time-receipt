@@ -386,9 +386,9 @@ class InterceptionContentTest {
             SoftDecisionRules.isSilenceActive(2, now - 1_000L, now),
             "未达上限 → 不在静默期"
         )
-        assertTrue(
+        assertFalse(
             SoftDecisionRules.isSilenceActive(3, 0L, now),
-            "达上限但没有划走时间戳 → 保守静默"
+            "达上限但没有划走时间戳（旧版本遗留计数）→ 不静默，不继承旧惩罚"
         )
         assertTrue(
             SoftDecisionRules.isSilenceActive(3, now - 1_000L, 0L),

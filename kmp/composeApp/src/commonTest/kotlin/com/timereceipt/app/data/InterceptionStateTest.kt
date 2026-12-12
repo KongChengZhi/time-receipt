@@ -256,6 +256,19 @@ class InterceptionStateTest {
     }
 
     @Test
+    fun 旧版本遗留的划走计数会被归零() {
+        // 旧版本没有时间戳语义：达上限但没有划走时刻 → 不继承旧惩罚，归零重来。
+        val state = InterceptionState(InMemoryStore())
+        repeat(3) { state.recordDismissal("com.a") }
+
+        assertEquals(
+            0,
+            state.consecutiveDismissals("com.a", now),
+            "没有划走时间戳 → 不静默，计数归零（惩罚为零）"
+        )
+    }
+
+    @Test
     fun 重置划走计数同时清掉划走时刻() {
         val state = InterceptionState(InMemoryStore())
 
