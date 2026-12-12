@@ -18,8 +18,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: 选 Xcode
-        run: sudo xcode-select -switch /Applications/Xcode_16.app
+      - name: 确认 Xcode 版本
+        run: |
+          xcodebuild -version
+          echo "DEVELOPER_DIR=$DEVELOPER_DIR"
 
       - name: 装 JDK 21
         uses: actions/setup-java@v4
@@ -32,8 +34,11 @@ jobs:
 
       - name: 构建（模拟器，不签名）
         run: |
+          set -e
           cd kmp
-          ./gradlew :composeApp:linkDebugFrameworkIosSimulatorArm64
+          chmod +x gradlew
+          # ★ Kotlin/Native 的 Apple target 只在 macOS host 上可编译 → 这里就是唯一的编译现场
+          ./gradlew --no-daemon :composeApp:linkDebugFrameworkIosSimulatorArm64
           cd iosApp
           xcodegen generate
           xcodebuild build \
@@ -42,7 +47,8 @@ jobs:
             -configuration Debug \
             -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath build \
-            CODE_SIGNING_ALLOWED=NO
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO
 
       - name: 上传产物
         uses: actions/upload-artifact@v4
