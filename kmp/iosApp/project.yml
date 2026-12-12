@@ -67,6 +67,16 @@ targets:
         com.apple.security.application-groups:
           - group.com.timereceipt.soft.ios
     dependencies:
+      # ★ 2026-12-12：显式声明系统框架。
+      #   之前只靠 import 隐式解析 —— 模拟器 SDK 下 Swift 能兜住（umbrella header），
+      #   但**真机 SDK 兜不住**：
+      #     error: cannot find type 'ApplicationToken' in scope        (MonitorPlan.swift)
+      #     error: 'NSUserDefaults' has been renamed to 'UserDefaults'
+      #   → 真机 archive 直接失败。显式声明后两端行为一致。
+      - sdk: FamilyControls.framework
+      - sdk: ManagedSettings.framework
+      - sdk: ManagedSettingsUI.framework
+      - sdk: DeviceActivity.framework
       # ★ K8 补：主 App **必须**依赖 3 个扩展，否则它们不会被 embed 进 App bundle，
       #   装上去的 App 里没有 DeviceActivity 监控扩展 → Screen Time 监控**完全不会工作**。
       #   （XcodeGen 对 app → app-extension 的依赖会自动建 "Embed Foundation Extensions" 阶段。）
@@ -116,6 +126,10 @@ targets:
         com.apple.developer.family-controls: true
         com.apple.security.application-groups:
           - group.com.timereceipt.soft.ios
+    dependencies:
+      - sdk: FamilyControls.framework
+      - sdk: ManagedSettings.framework
+      - sdk: DeviceActivity.framework
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.timereceipt.soft.ios.ActivityMonitorExtension
@@ -146,6 +160,10 @@ targets:
         com.apple.developer.family-controls: true
         com.apple.security.application-groups:
           - group.com.timereceipt.soft.ios
+    dependencies:
+      - sdk: FamilyControls.framework
+      - sdk: ManagedSettings.framework
+      - sdk: ManagedSettingsUI.framework
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.timereceipt.soft.ios.ShieldConfiguration
@@ -176,6 +194,10 @@ targets:
         com.apple.developer.family-controls: true
         com.apple.security.application-groups:
           - group.com.timereceipt.soft.ios
+    dependencies:
+      - sdk: FamilyControls.framework
+      - sdk: ManagedSettings.framework
+      - sdk: ManagedSettingsUI.framework
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.timereceipt.soft.ios.ShieldAction
