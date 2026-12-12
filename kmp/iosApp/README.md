@@ -51,8 +51,13 @@
   ```
 
   > device（arm64 真机）用 `linkDebugFrameworkIosArm64`，
-  > 产物路径 `composeApp/build/bin/iosArm64/debugFramework/ComposeApp.framework`；
-  > 改真机时需同步修改 `project.yml` 里 framework 路径。
+  > 产物路径 `composeApp/build/bin/iosArm64/debugFramework/ComposeApp.framework`。
+  >
+  > ★ **不用手改 `project.yml`**：真机构建请用 `./scripts/build-ios.sh --device`
+  > （或 `./scripts/prepare-device-project.sh iosArm64/debugFramework`），
+  > 它会自动生成一份真机工程副本 `.devicebuild/`（framework 路径已换成 arm64 切片）。
+  > 拿模拟器切片去做真机构建会在链接期报
+  > `building for iOS but linking in object file built for iOS Simulator`。
 
 ### 1. 生成 Xcode 工程
 

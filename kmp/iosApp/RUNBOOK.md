@@ -192,9 +192,11 @@ cd <repo>/kmp
 | 模拟器 | `kmp/composeApp/build/bin/iosSimulatorArm64/debugFramework/ComposeApp.framework` |
 | 真机 | `kmp/composeApp/build/bin/iosArm64/debugFramework/ComposeApp.framework` |
 
-> ★ `project.yml` 里默认写的是**模拟器**路径。上真机前把
-> `../composeApp/build/bin/iosSimulatorArm64/debugFramework/ComposeApp.framework`
-> 里的 `iosSimulatorArm64` 改成 `iosArm64`（或直接改文件）。
+> ★ `project.yml` 里默认写的是**模拟器**路径。**不要手改**，改用脚本：
+> `./scripts/build-ios.sh --device` 会调 `prepare-device-project.sh`
+> 生成真机工程副本（`.devicebuild/`，framework 路径自动换成 arm64 切片）。
+> 手改 / 不换切片 → 链接期报
+> `building for iOS but linking in object file built for iOS Simulator`。
 >
 > ★ 静态 framework → `embed: false`（**不要**改成 true）。
 >
@@ -204,8 +206,14 @@ cd <repo>/kmp
 
 ```bash
 cd <repo>/kmp/iosApp
+
+# 模拟器工程
 xcodegen generate
 open TimeReceipt.xcodeproj
+
+# ★ 真机工程（framework 换成 arm64 切片；副本在 .devicebuild/）
+./scripts/prepare-device-project.sh iosArm64/debugFramework
+cd .devicebuild && xcodegen generate && open TimeReceipt.xcodeproj
 ```
 
 > ★ `xcodegen generate` 会**重写** `TimeReceipt/Info.plist` 与 4 份 `*.entitlements`，
@@ -229,7 +237,8 @@ open TimeReceipt.xcodeproj
 
 ```bash
 # 命令行构建（可选，先确认 4 个 target 都能过）
-xcodebuild -project TimeReceipt.xcodeproj -scheme TimeReceipt -destination 'generic/platform=iOS' build
+# ★ 真机：工程在 .devicebuild/（framework 已是 arm64 切片）
+xcodebuild -project .devicebuild/TimeReceipt.xcodeproj -scheme TimeReceipt -destination 'generic/platform=iOS' build
 ```
 
 - Scheme 选 `TimeReceipt` → Run；
