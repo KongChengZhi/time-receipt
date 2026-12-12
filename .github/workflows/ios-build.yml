@@ -18,6 +18,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: 缓存 Gradle
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            ~/.konan
+          key: gradle-kmp-ios-${{ runner.os }}-${{ hashFiles('kmp/**/*.kts', 'kmp/gradle.properties') }}
+          restore-keys: |
+            gradle-kmp-ios-${{ runner.os }}-
+
       - name: 确认 Xcode 版本
         run: |
           xcodebuild -version
@@ -34,6 +45,7 @@ jobs:
 
       - name: 构建（模拟器，不签名）
         run: |
+          set -o pipefail
           set -e
           cd kmp
           chmod +x gradlew

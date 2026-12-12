@@ -1,5 +1,6 @@
 package com.timereceipt.app.data
 
+import com.timereceipt.app.domain.SoftDecisionRules
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -7,11 +8,13 @@ import kotlin.test.assertTrue
 /**
  * 形态 2 · 拦截状态计数单测（纯 JVM，零 Android 依赖）。
  *
- * 覆盖：进入次数累加、连续划走累加、reset、会话超时归零、封顶。
+ * 覆盖：进入次数累加、连续划走累加、reset、会话超时归零、封顶，
+ * 以及 2026-12-12 新增的**时间维度**状态（冷却期起点 / 静默期起点 / 静默期自动恢复）。
  */
 class InterceptionStateTest {
 
     private val sessionBreakMs = 180_000L // 3 分钟
+    private val now = 1_700_000_000_000L
 
     @Test
     fun 从未进过时进入次数为零() {
@@ -173,5 +176,93 @@ class InterceptionStateTest {
             InterceptionState.MAX_DISMISSALS == com.timereceipt.app.domain.InterceptionContentPolicy.DISMISSAL_LIMIT,
             "两处上限必须一致，否则跨层语义会漂"
         )
+    }
+
+    // ---- 2026-12-12 新增：时间维度状态（冷却期 / 静默期） ----
+
+    @Test
+    fun 弹出时刻可记可读() {
+        val state = InterceptionState(InMemoryStore())
+
+        assertEquals(0L, state.lastShownAt("com.a"), "从未弹过返回 0")
+
+        state.markShown("com.a", now)
+        assertEquals(now, state.lastShownAt("com.a"), "冷却期起点可读回")
+    }
+
+    @Test
+    fun 不同app的弹出时刻互不干扰() {
+        val state = InterceptionState(InMemoryStore())
+
+        state.markShown("com.a", now)
+
+        assertEquals(now, state.lastShownAt("com.a"))
+        assertEquals(0L, state.lastShownAt("com.b"), "每个 app 各记各的")
+    }
+
+    @Test
+    fun 划走时记下划走时刻() {
+        val state = InterceptionState(InMemoryStore())
+
+        assertEquals(0L, state.lastDismissedAt("com.a"), "从未划过返回 0")
+
+        state.recordDismissal("com.a", now)
+        assertEquals(now, state.lastDismissedAt("com.a"), "静默期起点可读回")
+    }
+
+    @Test
+    fun 静默期内划走计数不归零() {
+        val state = InterceptionState(InMemoryStore())
+
+        repeat(3) { state.recordDismissal("com.a", now) }
+
+        assertEquals(
+            InterceptionState.MAX_DISMISSALS,
+            state.consecutiveDismissals("com.a", now + 60_000L),
+            "静默期内仍是满额（不弹）"
+        )
+    }
+
+    @Test
+    fun 静默期过后划走计数自动归零() {
+        val state = InterceptionState(InMemoryStore())
+
+        repeat(3) { state.recordDismissal("com.a", now) }
+
+        val after = now + SoftDecisionRules.DISMISSAL_SILENCE_MS
+        assertEquals(
+            0,
+            state.consecutiveDismissals("com.a", after),
+            "静默期过期 → 自动恢复（惩罚为零，不永久封死）"
+        )
+        assertEquals(
+            0,
+            state.consecutiveDismissals("com.a"),
+            "归零已经落盘，读回仍是 0"
+        )
+    }
+
+    @Test
+    fun 拿不到时间信息时不自动恢复() {
+        val state = InterceptionState(InMemoryStore())
+
+        repeat(3) { state.recordDismissal("com.a", now) }
+
+        assertEquals(
+            InterceptionState.MAX_DISMISSALS,
+            state.consecutiveDismissals("com.a"),
+            "兼容路径（不传 now）→ 保持原样，等用户重新写计划"
+        )
+    }
+
+    @Test
+    fun 重置划走计数同时清掉划走时刻() {
+        val state = InterceptionState(InMemoryStore())
+
+        state.recordDismissal("com.a", now)
+        state.resetDismissals("com.a")
+
+        assertEquals(0, state.consecutiveDismissals("com.a", now), "重置后归零")
+        assertEquals(0L, state.lastDismissedAt("com.a"), "划走时刻一并清掉")
     }
 }

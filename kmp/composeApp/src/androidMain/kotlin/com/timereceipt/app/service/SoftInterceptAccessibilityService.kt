@@ -16,6 +16,8 @@ import com.timereceipt.app.data.Settings
 import com.timereceipt.app.data.SharedPrefsStore
 import com.timereceipt.app.domain.ContentInputs
 import com.timereceipt.app.domain.InterceptionContentPolicy
+import com.timereceipt.app.domain.InterceptionTiming
+import com.timereceipt.app.domain.SoftDecisionRules
 import com.timereceipt.app.overlay.SoftOverlayHost
 import com.timereceipt.app.platform.AndroidAppCatalogPort
 import com.timereceipt.app.platform.AndroidClockPort
@@ -54,6 +56,14 @@ import java.util.concurrent.atomic.AtomicLong
  *
  * 离开被管控 App 超过 3 分钟（[SoftSessionRules.SESSION_BREAK_MS]）才算会话断开，
  * 「本次进入的第几次」归零；不到 3 分钟回来 → 会话延续，进入次数继续累加。
+ *
+ * ## 「弹不弹」的判定（2026-12-12 修订）
+ *
+ * 判定在 commonMain 的 InterceptionContentPolicy 里（Android 与 iOS 共用同一套决策）：
+ * - **冷却期**（10 分钟）：同一个 App 刚弹过 → 这一轮不弹。
+ *   「不重复打扰」是**时间维度**的，不是次数维度的。
+ * - **划走静默期**（30 分钟）：连续划走 3 次 → 安静一会儿，期满**自动恢复**（惩罚为零）。
+ * - 进入次数（entryIndex）**不再参与判定**，只作参考信息。
  *
  * ## 记账
  *
@@ -214,7 +224,8 @@ class SoftInterceptAccessibilityService : AccessibilityService() {
         state.breakSessionIfStale(pkg, now, SoftSessionRules.SESSION_BREAK_MS)
 
         val entryIndex = state.bumpEntryIndex(pkg)
-        val dismissals = state.consecutiveDismissals(pkg)
+        // ★ 2026-12-12：带 nowMs → 划走静默期过期时计数自动归零（惩罚为零，不永久封死）。
+        val dismissals = state.consecutiveDismissals(pkg, now)
         val hour = SoftSessionRules.localHourOfDay(now, clock.utcOffsetMinutes())
         val goalText = planStore.goalAt(hour)
         val hasActivePlan = planStore.current() != null
@@ -235,9 +246,26 @@ class SoftInterceptAccessibilityService : AccessibilityService() {
             consecutiveDismissals = dismissals,
             hasActivePlan = hasActivePlan
         )
+        // ★ 2026-12-12：「弹不弹」改成**时间维度**（冷却期 + 可恢复的划走静默期），
+        //   进入次数（entryIndex）不再参与判定，只作参考信息（规格 §4.3 修订）。
+        val timing = InterceptionTiming(
+            nowMs = now,
+            lastShownAtMs = state.lastShownAt(pkg),
+            lastDismissedAtMs = state.lastDismissedAt(pkg)
+        )
+        val silenceActive = SoftDecisionRules.isSilenceActive(
+            dismissCount = dismissals,
+            lastDismissedAtMs = timing.lastDismissedAtMs,
+            nowMs = timing.nowMs
+        )
+        val cooldownActive = SoftDecisionRules.isCooldownActive(timing.lastShownAtMs, timing.nowMs)
         // 弹不弹、弹什么全部由 commonMain 的内容决策层说了算（跨端共用同一套决策）。
-        if (!InterceptionContentPolicy.shouldShow(true, inputs)) {
-            Log.i(TAG, "skip interception pkg=$pkg entry=$entryIndex dismiss=$dismissals")
+        if (!InterceptionContentPolicy.shouldShow(true, inputs, timing)) {
+            Log.i(
+                TAG,
+                "skip interception pkg=$pkg entry=$entryIndex dismiss=$dismissals " +
+                    "silence=$silenceActive cooldown=$cooldownActive"
+            )
             return
         }
         val content = InterceptionContentPolicy.decide(inputs)
@@ -257,6 +285,8 @@ class SoftInterceptAccessibilityService : AccessibilityService() {
             Log.w(TAG, "overlay unavailable; skip interception pkg=$pkg")
             return
         }
+        // 冷却期起点：只有真的弹出来才记（没弹出来 → 不算弹过）。
+        state.markShown(pkg, now)
         Log.i(TAG, "interception shown pkg=$pkg entry=$entryIndex newSession=$newSession")
     }
 
@@ -288,7 +318,7 @@ class SoftInterceptAccessibilityService : AccessibilityService() {
             // 只有「用户划走」才算划走：系统自动淡出（忽略）与服务侧主动撤窗都不算。
             val dismissed = userInitiated && reason == SoftRemovalReason.DISMISSED
             if (dismissed) {
-                state.recordDismissal(appId)
+                state.recordDismissal(appId, now)
             }
             val event = InterventionEvent(
                 id = "iv-" + now + "-" + (eventSeq.incrementAndGet()),

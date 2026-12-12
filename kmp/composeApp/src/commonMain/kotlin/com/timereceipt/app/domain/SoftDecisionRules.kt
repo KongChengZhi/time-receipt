@@ -12,10 +12,50 @@ package com.timereceipt.app.domain
 object SoftDecisionRules {
 
     /**
-     * 「本次进入该 App 的第几次」达到该值即视为「大概率是有意进入」，
-     * 此时若没有进行中的计划就**不再弹**（规格 §4.3 规则 3）。
+     * 「本次进入该 App 的第几次」达到该值即视为「大概率是有意进入」。
+     *
+     * ★ 2026-12-12 起**不再参与「弹不弹」的判定**（规格 §4.3 修订）：
+     *   真机实测「第一次进弹票、不到 3 分钟再进不弹」——这与形态 2 的研究目的
+     *   直接矛盾（核心假设是「每次进入都给一次停顿」，不是「第一次给机会、
+     *   后来就不管了」）。「不重复打扰」改成**时间维度**（冷却期），
+     *   不是次数维度。
+     *
+     * 该常量**保留**：iOS 侧（iosMain 的 IosSoftRuntime）把它写进 App Group 的
+     * 判定快照，Swift 侧的即时复查还在读它 —— 删掉会编译不过。
+     * ★ 但 Kotlin 侧已不再据此判定，iOS 行为一致性是遗留项（见交付报告）。
      */
     const val ENTRY_INDEX_THRESHOLD = 2
+
+    /**
+     * 冷却期：同一个 App 在这段时间内**不重复弹票**（毫秒）。
+     *
+     * 为什么是时间维度而不是次数维度（规格 §4.3 修订）：
+     * - 次数维度（「第二次就不弹」）会把形态 2 退化成「一次性提示」；
+     * - 时间维度既能压住「刚划走又进、又划走又进」的连打，
+     *   又能在冷却期过后**自动恢复**，符合「惩罚为零」。
+     *
+     * 取值 10 分钟：足以覆盖一次「随手点开看看」的连续操作周期，
+     * 又短到不会让用户一整个下午只被打断一次。
+     *
+     * ★ 冷却期只压制**小票本身**，不压制用户使用该 App —— 冷却期内再次进入
+     *   照样能正常用 App，只是不再弹票。
+     */
+    const val COOLDOWN_MS = 600_000L
+
+    /**
+     * 连续划走达上限后的**静默期**（毫秒）。
+     *
+     * ★ 惩罚为零（规格 §1）：达上限**不是永久封死**，只是进入一段可恢复的静默；
+     *   静默期结束后自动恢复，计数归零（重新开始），语气档位随之回到 GENTLE。
+     *   用户也可以随时「重新写一条计划」立刻恢复（既有链路：
+     *   保存计划 → InterceptionState.resetDismissals）。
+     */
+    const val DISMISSAL_SILENCE_MS = 1_800_000L
+
+    /**
+     * 连续划走上限（= 规格 §4.2 的 InterceptionContentPolicy.DISMISSAL_LIMIT）。
+     */
+    const val DISMISSAL_LIMIT = 3
 
     /**
      * 目标存在时，票面正文第二行的引导语。
@@ -54,5 +94,51 @@ object SoftDecisionRules {
             // 跨零点：起点之后 或 终点之前
             hour >= start || hour <= end
         }
+    }
+
+    /**
+     * 冷却期是否生效（= 同一个 App 距上次弹票还不到 [cooldownMs] → 这一轮不弹）。
+     *
+     * 判定口径（与「会话断点用严格大于」同族）：
+     * - [lastShownAtMs] <= 0（从未弹过）→ 不在冷却期；
+     * - [nowMs] <= 0（调用方拿不到时间信息，iOS 兼容路径）→ **不做冷却判定**
+     *   （宁可多弹一次，也不要在不知道时间的情况下误判为「刚弹过」）；
+     * - 距上次弹票**恰好**等于冷却期 → 冷却期已过，可以弹；
+     * - 设备时间被往回调（now < lastShown）→ 保守按仍在冷却期。
+     */
+    fun isCooldownActive(
+        lastShownAtMs: Long,
+        nowMs: Long,
+        cooldownMs: Long = COOLDOWN_MS
+    ): Boolean {
+        if (lastShownAtMs <= 0L) return false
+        if (nowMs <= 0L) return false
+        if (nowMs <= lastShownAtMs) return true
+        return (nowMs - lastShownAtMs) < cooldownMs
+    }
+
+    /**
+     * 划走静默期是否生效（= 连续划走达上限且仍在静默期内 → 这一轮不弹）。
+     *
+     * 判定口径：
+     * - 划走次数未达 [limit] → 不在静默期；
+     * - 达上限但**拿不到时间信息**（[nowMs] <= 0，iOS 兼容路径）
+     *   → 保守静默，直到用户重新写计划（既有链路会清零划走计数）；
+     * - 达上限但没有划走时间戳（[lastDismissedAtMs] <= 0）→ 保守静默；
+     * - 距最近一次划走**恰好**等于静默期 → 静默期已过，可以弹（自动恢复）；
+     * - 设备时间被往回调 → 保守按仍在静默期。
+     */
+    fun isSilenceActive(
+        dismissCount: Int,
+        lastDismissedAtMs: Long,
+        nowMs: Long,
+        limit: Int = DISMISSAL_LIMIT,
+        silenceMs: Long = DISMISSAL_SILENCE_MS
+    ): Boolean {
+        if (dismissCount < limit) return false
+        if (nowMs <= 0L) return true
+        if (lastDismissedAtMs <= 0L) return true
+        if (nowMs <= lastDismissedAtMs) return true
+        return (nowMs - lastDismissedAtMs) < silenceMs
     }
 }
