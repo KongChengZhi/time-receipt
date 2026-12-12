@@ -152,6 +152,7 @@ class SoftInterceptAccessibilityService : AccessibilityService() {
         if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
         val pkg = event.packageName?.toString()
         if (pkg.isNullOrEmpty()) return
+        Log.i(TAG, "dispatch to worker pkg=" + pkg)
         runOnWorker { handleWindowEvent(pkg) }
     }
 
@@ -337,10 +338,14 @@ class SoftInterceptAccessibilityService : AccessibilityService() {
 
     /** 把任务丢到 worker 单线程；线程已关掉时就地执行，不丢事件。 */
     private fun runOnWorker(block: () -> Unit) {
+        Log.i(TAG, "runOnWorker enter")
         try {
             worker.execute(block)
         } catch (e: RejectedExecutionException) {
+            Log.w(TAG, "worker rejected; run inline")
             block()
+        } catch (t: Throwable) {
+            Log.e(TAG, "worker dispatch failed", t)
         }
     }
 

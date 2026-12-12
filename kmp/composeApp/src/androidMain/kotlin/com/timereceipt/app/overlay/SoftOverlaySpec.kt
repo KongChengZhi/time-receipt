@@ -75,7 +75,7 @@ object SoftOverlaySpec {
     const val TOP_OFFSET_DP: Int = 96
 
     /** 无人交互后自动淡出的等待时长（毫秒）。 */
-    const val AUTO_FADE_MS: Long = 3_000L
+    const val AUTO_FADE_MS: Long = 30_000L
 
     /** 自动淡出的动画时长（毫秒）。 */
     const val FADE_DURATION_MS: Long = 300L

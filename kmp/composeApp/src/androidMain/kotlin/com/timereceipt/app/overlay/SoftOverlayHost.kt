@@ -167,9 +167,15 @@ class SoftOverlayHost(
         composeView.isFocusable = true
         composeView.isFocusableInTouchMode = true
         // 悬浮窗不是 Activity：Compose 需要的三个视图树属主得自己挂。
-        composeView.setViewTreeLifecycleOwner(owners)
-        composeView.setViewTreeSavedStateRegistryOwner(owners)
-        composeView.setViewTreeViewModelStoreOwner(owners)
+        // ★ 2026-12-12 真机修复：属主必须挂在**窗口根视图**（root）上，不能挂 ComposeView。
+        //   Compose 查找属主是从**父视图链**往上走的；形态 2 的 ComposeView 外面包了一层
+        //   BackPassThroughLayout（为了不吞返回键），属主挂在 ComposeView 上 → Compose 往 root
+        //   那一层找不到 → 抛 "ViewTreeLifecycleOwner not found from ...BackPassThroughLayout"。
+        //   1.0.0 没有这层包装（ComposeView 本身就是根视图），所以挂在 ComposeView 上是对的。
+        //   修法：三个属主都挂到 root 上（root 是窗口的直接根视图）。
+        root.setViewTreeLifecycleOwner(owners)
+        root.setViewTreeSavedStateRegistryOwner(owners)
+        root.setViewTreeViewModelStoreOwner(owners)
         composeView.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
         composeView.setContent {
             ReceiptThemeRoot {
