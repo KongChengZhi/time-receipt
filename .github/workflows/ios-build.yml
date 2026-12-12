@@ -4,14 +4,17 @@ on:
   workflow_dispatch:
   push:
     branches: [ main ]
-    paths:
-      - 'kmp/**'
-      - '.github/workflows/ios-build.yml'
 
 jobs:
   build:
     # macOS runner：私有仓按 10x 乘数计分钟
     runs-on: macos-15
+    # 公共仓的 macOS runner 排队较慢，给足超时
+    timeout-minutes: 45
+    # 同一分支只留最新一次运行，避免排队堆积
+    concurrency:
+      group: ios-build-ref
+      cancel-in-progress: true
     steps:
       - uses: actions/checkout@v4
 
