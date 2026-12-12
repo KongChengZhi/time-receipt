@@ -207,6 +207,14 @@ Android 是自绘悬浮窗，iOS 是系统卡片（**只能 title / subtitle 两
 ★ **iOS 的「软」= 弹卡 + 放行这一次**，不是「穿透到下面的 App」
 （系统没有穿透这个选项；iOS 唯一能做到的放行是 `.close` = 关闭被管控 App）。
 
+★★ **ShieldAction 扩展拉不起主 App（平台限制，已绕开）**：
+`ShieldActionDelegate` 继承 `NSObject`，**不是** `NSExtensionContextProvider`
+→ 扩展里**没有 `extensionContext`**，真机 SDK 直接报 `cannot find 'extensionContext' in scope`。
+**绕法**：扩展把要打开的深链写进 App Group 的 `ios.pending_deeplink` +
+Darwin 通知 → **主 App 回到前台时**取走并打开（见 §7）。
+★ 代价：点「先记一下」后不会**立刻**跳到写计划页，要等用户下次进主 App；
+事件本身（`ios.soft.events` → Kotlin 记干预事件）**不受影响**，核心语义保留。
+
 ### 4.3 谁来「上盾」/「撤盾」
 
 ★ **平台事实**：`DeviceActivityEvent` 只有 threshold 语义，
@@ -236,11 +244,20 @@ Android 是自绘悬浮窗，iOS 是系统卡片（**只能 title / subtitle 两
 | ② Kotlin 写入 | `IosAppGroup.KEY_SOFT_DECISION` = `ios.soft.decision` | `{ enabled, hasActivePlan, limit, entryIndexThreshold, blocked: { "<下标>": true }, preparedAtMs }` |
 | ③ Swift 读取 | `Shared/SoftPayload.swift` 的 `SoftDecision` | `blocked["<下标>"] == true` → 该 App 不该再弹 |
 | ④ Swift 执行 | `SoftArming.apply()` → `store.shield.applications` | 该拦的装上盾；被 blocked 的**从集合里摘掉**（= 撤盾） |
-| ⑤ 即时复查 | `SoftArming.isBlockedNow(index:)` | 用户正在被管控 App 里点按钮时（主 App 不在前台），用 **Kotlin 写下的规则参数**（`limit` / `entryIndexThreshold` / `hasActivePlan`）+ **本地真值计数**（刚发生的这次划走 / 进入）复算一次 → 命中就立刻撤盾（`SoftArming.unshield(token:)`） |
+| ⑤ 即时复查 | `SoftArming.isBlockedNow(index:)` | 用户正在被管控 App 里点按钮时（主 App 不在前台），用 **Kotlin 写下的时长参数**（`limit` / `cooldownMs` / `dismissalSilenceMs`）+ **本地真值时间戳**（`ios.soft.shown_at.<i>` / `ios.soft.dismissed_at.<i>`）做**时间比较** → 命中就立刻撤盾（`SoftArming.unshield(token:)`） |
 
 ★ ⑤ 存在的理由：Kotlin 的 `blocked` 快照只在主 App 运行时更新，
 而「连续划走达上限」这条规则恰好发生在用户点按钮的那一刻（主 App 挂起）→
 不即时复查就要等最长一整个槽位。**规则参数仍然全部来自 Kotlin**，扩展只提供它才知道的真值计数。
+
+★★ **两端判定必须一致（2026-12-12 修订）**：「弹不弹」在两端是**同一套时间维度规则**——
+冷却期 10 分钟（`SoftDecisionRules.COOLDOWN_MS`）+ 连续划走达上限后的静默期 30 分钟
+（`SoftDecisionRules.DISMISSAL_SILENCE_MS`，到期自动恢复 = 惩罚为零）。
+- **进入次数（`entryIndexThreshold`）不再参与判定**：Android 侧已废除
+  （旧规则「第二次进入且无计划就不弹」让形态 2 退化成一次性提示，与研究假设矛盾）；
+  iOS 侧原实现还在用它 → **已删除该分支**，字段仅保留以便解旧快照。
+- Swift 侧**不再重写规则语义**：判定快照里带的是**时长**（`cooldownMs` / `dismissalSilenceMs`），
+  Swift 只做「时间戳 vs 截止时刻」的比较；语义真源仍在 commonMain 的 `SoftDecisionRules`。
 
 ★ **「撤销屏蔽 ≠ 不记录」**：撤盾之后用户仍然可以进那个 App（只是不再弹卡）；
 弹卡次数与划走次数由 `ShieldConfiguration`（进入时）与 `ShieldAction`（点按钮时）分别计数，
@@ -278,17 +295,19 @@ Kotlin 侧据 `onSoftEvent` 记 `InterventionEvent`（规格 §6）。
 | `ios.event_queue` | `[PendingEvent]` 的 JSON（上限 64） | 扩展 | 主 App |
 | `ios.authorization` | String | 主 App | 主 App |
 | `ios.notification_permission` | String | 主 App | 主 App + Kotlin |
+| `ios.pending_deeplink` | String（深链 URL） | ShieldAction 扩展 | 主 App |
 
 ### 5.3 ★ 形态 2 的键（**本轮新增**）
 
 | 键 | 类型 | 写方 | 读方 | 含义 |
 |---|---|---|---|---|
 | `ios.soft.content` | `SoftShieldRequest` 的 JSON | **Kotlin** | ShieldConfiguration 扩展 | **内容真源**：title / body / tone / goalText / appIndex / preparedAtMs |
-| `ios.soft.decision` | `SoftDecision` 的 JSON | **Kotlin** | 主 App + 3 个扩展 | 判定快照：enabled / hasActivePlan / limit / entryIndexThreshold / **blocked（每 App 该不该再弹）** / preparedAtMs |
+| `ios.soft.decision` | `SoftDecision` 的 JSON | **Kotlin** | 主 App + 3 个扩展 | 判定快照：enabled / hasActivePlan / limit / **cooldownMs** / **dismissalSilenceMs** / entryIndexThreshold（**已废弃**：进入次数不再参与判定，只保留字段以便解旧快照） / **blocked（每 App 该不该再弹）** / preparedAtMs |
 | `ios.soft.events` | `[SoftEvent]` 的 JSON（上限 64） | ShieldAction 扩展 | 主 App drain → Kotlin | 软拦截事件 |
 | `ios.soft.entries.<i>` | Int | ShieldConfiguration 扩展 | 扩展 + 主 App | 该 App 已弹卡次数 |
 | `ios.soft.dismissals.<i>` | Int | ShieldAction 扩展 | 扩展 + 主 App | 该 App 连续划走次数 |
-| `ios.soft.dismissed_at.<i>` | Int（ms） | ShieldAction 扩展 | 扩展 | 最近一次划走时刻（冷却期用） |
+| `ios.soft.dismissed_at.<i>` | Int（ms） | ShieldAction 扩展 | 扩展 + Kotlin | 最近一次划走时刻（**静默期起点**，30 分钟） |
+| `ios.soft.shown_at.<i>` | Int（ms） | ShieldConfiguration 扩展 | 扩展 + Kotlin | 最近一次**弹出**小票的时刻（**冷却期起点**，10 分钟） |
 
 ★ `ios.soft.content` 与 `ios.soft.decision` 的**写方都是 Kotlin**：
 扩展里没有 Kotlin 运行时，跑不了 `InterceptionContentPolicy`。
@@ -350,6 +369,10 @@ Kotlin 侧据 `onSoftEvent` 记 `InterventionEvent`（规格 §6）。
 | 深链 · 写计划 ★形态 2 | `timereceiptsoft://plan`（用户点「先记一下」→ 回主 App 写计划） |
 | 深链 · 撕票（遗留） | `timereceiptsoft://credit?app=<id>&trigger=<trigger>&grace=<minutes>` |
 | 深链 · 退货（遗留） | `timereceiptsoft://refund?app=<id>` |
+
+★ **打开时机（形态 2 的降级）**：ShieldAction 扩展**拿不到 `extensionContext`**（见 §4.2）→
+它不直接 `open(url)`，而是把 URL 写进 App Group 的 `ios.pending_deeplink`，
+主 App 回到前台时（`ScreenTimeCoordinator.consumePendingDeepLink()`）取走并打开。
 
 ---
 

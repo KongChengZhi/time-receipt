@@ -15,6 +15,11 @@ jobs:
     concurrency:
       group: ios-build-ref
       cancel-in-progress: true
+    env:
+      # ★ 日志目录用**绝对路径**：之前用相对路径（`../ci-logs/`）在 `cd kmp/iosApp` 之后
+      #   指向了不存在的位置 → tee 静默失败 → **归档步骤的真实错误从来没上传过**，
+      #   每次都只能靠猜。现在统一落到工作区根的 ci-logs/。
+      LOG_DIR: ${{ github.workspace }}/ci-logs
     steps:
       - uses: actions/checkout@v4
 
@@ -43,32 +48,33 @@ jobs:
       - name: 装 XcodeGen
         run: brew install xcodegen
 
-      - name: 构建 iOS framework（Gradle）
+      - name: 构建 iOS framework（Gradle · 模拟器 + 真机 两个切片）
         run: |
-          # ★ 日志目录与工程根同级（workflow 的默认 cwd = 仓库根）
-          mkdir -p ci-logs
+          mkdir -p "$LOG_DIR"
           cd kmp
           chmod +x gradlew
           echo "gradlew ok, starting gradle..."
           set -o pipefail
           # tee 而非单纯重定向：重定向目标不存在时 shell 直接报错，
           # 会把真正的 Gradle 错误一起吃掉（踩过一次）。
+          # ★ 两个切片一次构建：
+          #   iosSimulatorArm64/debugFramework → 模拟器构建用
+          #   iosArm64/releaseFramework        → 真机归档用（架构必须对，否则链接期报错）
           ./gradlew --no-daemon --stacktrace --info \
-            :composeApp:linkDebugFrameworkIosSimulatorArm64 2>&1 | tee ../ci-logs/gradle.log
+            :composeApp:linkDebugFrameworkIosSimulatorArm64 \
+            :composeApp:linkReleaseFrameworkIosArm64 2>&1 | tee "$LOG_DIR/gradle.log"
           echo "gradle exit=${PIPESTATUS[0]}"
-        continue-on-error: true
 
-      - name: 生成 Xcode 工程（XcodeGen）
+      - name: 生成 Xcode 工程（模拟器）
         run: |
-          mkdir -p ../ci-logs
+          mkdir -p "$LOG_DIR"
           cd kmp/iosApp
-          xcodegen generate 2>&1 | tee ../ci-logs/xcodegen.log
+          xcodegen generate 2>&1 | tee "$LOG_DIR/xcodegen.log"
           echo "xcodegen exit=${PIPESTATUS[0]}"
-        continue-on-error: true
 
-      - name: 编译 iOS App（xcodebuild）
+      - name: 编译 iOS App（xcodebuild · 模拟器）
         run: |
-          mkdir -p ../ci-logs
+          mkdir -p "$LOG_DIR"
           cd kmp/iosApp
           xcodebuild build \
             -project TimeReceipt.xcodeproj \
@@ -77,17 +83,43 @@ jobs:
             -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO \
-            CODE_SIGNING_REQUIRED=NO 2>&1 | tee ../ci-logs/xcodebuild.log
+            CODE_SIGNING_REQUIRED=NO 2>&1 | tee "$LOG_DIR/xcodebuild.log"
           echo "xcodebuild exit=${PIPESTATUS[0]}"
-        continue-on-error: true
+
+      - name: 准备真机工程（换 arm64 切片）
+        # ★ 真机归档必须链接 **arm64 真机切片**的 ComposeApp.framework；
+        #   project.yml 里写死的是模拟器切片 → 直接归档会在链接期报
+        #   "building for iOS but linking in object file built for iOS Simulator"。
+        #   做法：把源码目录整体复制到 .devicebuild/，用 sed **只改 framework 路径**，
+        #   在副本里生成一份独立的 Xcode 工程。
+        #   （不用环境变量 / 不拆两份 spec → 不依赖 XcodeGen 的未验证特性。）
+        run: |
+          mkdir -p "$LOG_DIR"
+          cd kmp/iosApp
+          if [ -e .devicebuild ]; then echo "unexpected: .devicebuild already exists"; exit 1; fi
+          mkdir -p .devicebuild
+          cp -R TimeReceipt Shared ActivityMonitorExtension ShieldConfiguration ShieldAction .devicebuild/
+          sed 's|\.\./composeApp/build/bin/iosSimulatorArm64/debugFramework|../../composeApp/build/bin/iosArm64/releaseFramework|' project.yml > .devicebuild/project.yml
+          echo "===== device spec 的 framework 路径 =====" | tee "$LOG_DIR/device-spec.log"
+          grep -n 'ComposeApp.framework' .devicebuild/project.yml | tee -a "$LOG_DIR/device-spec.log"
+
+      - name: 生成 Xcode 工程（真机）
+        run: |
+          mkdir -p "$LOG_DIR"
+          cd kmp/iosApp/.devicebuild
+          xcodegen generate 2>&1 | tee "$LOG_DIR/xcodegen-device.log"
+          echo "xcodegen exit=${PIPESTATUS[0]}"
 
       - name: 归档 iOS 真机构建（未签名）
         # ★ 产出 .xcarchive：结构与真机包一致，只是**没有签名**。
         #   签名需要付费账号的证书 + 描述文件 → 由有 Mac 的人（或导师/实验室）完成。
         #   这样「编译能不能过」与「能不能签名分发」两件事被彻底分开。
+        #   ★ 这一步是**真机 SDK 编译**的唯一验证点：
+        #   模拟器 SDK 能兜住隐式 framework 解析，真机 SDK 兜不住
+        #   （run #16 的 ApplicationToken / NSUserDefaults 错误就是这么暴露的）。
         run: |
-          mkdir -p ../ci-logs
-          cd kmp/iosApp
+          mkdir -p "$LOG_DIR"
+          cd kmp/iosApp/.devicebuild
           xcodebuild archive \
             -project TimeReceipt.xcodeproj \
             -scheme TimeReceipt \
@@ -95,31 +127,42 @@ jobs:
             -destination 'generic/platform=iOS' \
             -archivePath build/TimeReceipt.xcarchive \
             CODE_SIGNING_ALLOWED=NO \
-            CODE_SIGNING_REQUIRED=NO 2>&1 | tee ../ci-logs/xcodebuild-archive.log
+            CODE_SIGNING_REQUIRED=NO 2>&1 | tee "$LOG_DIR/xcodebuild-archive.log"
           echo "archive exit=${PIPESTATUS[0]}"
+
+      - name: 打包产物（zip）
+        # ★ upload-artifact v4 对含符号链接/大二进制的目录打包不完整（之前只抓到 3 个 .appex）。
+        if: always()
+        run: |
+          cd kmp/iosApp
+          zip -q -r TimeReceipt-ios-simulator.zip build/Build/Products/Debug-iphonesimulator 2>/dev/null || echo "(no simulator products)"
+          zip -q -r TimeReceipt-ios-xcarchive.zip .devicebuild/build/TimeReceipt.xcarchive 2>/dev/null || echo "(no xcarchive)"
+          ls -la *.zip 2>/dev/null || true
 
       - name: 判定结果
         run: |
           echo "===== gradle.log (tail) ====="
-          tail -80 ci-logs/gradle.log 2>/dev/null || echo "(no gradle.log)"
+          tail -60 "$LOG_DIR/gradle.log" 2>/dev/null || echo "(no gradle.log)"
           echo "===== xcodegen.log (tail) ====="
-          tail -40 ci-logs/xcodegen.log 2>/dev/null || echo "(no xcodegen.log)"
+          tail -30 "$LOG_DIR/xcodegen.log" 2>/dev/null || echo "(no xcodegen.log)"
           echo "===== xcodebuild.log (tail) ====="
-          tail -80 ci-logs/xcodebuild.log 2>/dev/null || echo "(no xcodebuild.log)"
-          echo "===== 检查 framework 是否生成 ====="
+          tail -60 "$LOG_DIR/xcodebuild.log" 2>/dev/null || echo "(no xcodebuild.log)"
+          echo "===== xcodebuild-archive.log (tail) ====="
+          tail -80 "$LOG_DIR/xcodebuild-archive.log" 2>/dev/null || echo "(no xcodebuild-archive.log)"
+          echo "===== 检查 simulator framework ====="
           ls -la kmp/composeApp/build/bin/iosSimulatorArm64/debugFramework/ 2>/dev/null || echo "(framework NOT generated)"
-          echo "===== 检查 app 是否生成 ====="
-          ls -la kmp/iosApp/build/Build/Products/ 2>/dev/null || echo "(no products)"
-          echo "===== 主 App 内容 ====="
+          echo "===== 检查 device framework ====="
+          ls -la kmp/composeApp/build/bin/iosArm64/releaseFramework/ 2>/dev/null || echo "(device framework NOT generated)"
+          echo "===== 检查 simulator app ====="
           ls -la kmp/iosApp/build/Build/Products/Debug-iphonesimulator/TimeReceipt.app/ 2>/dev/null | head -20
           echo "===== 真机 archive ====="
-          ls -la kmp/iosApp/build/TimeReceipt.xcarchive 2>/dev/null | head -8 || echo "(no xcarchive)"
-          echo "===== framework 内容 ====="
-          ls -la kmp/composeApp/build/bin/iosSimulatorArm64/debugFramework/ComposeApp.framework/ 2>/dev/null | head -10
-          # 真正判失败：framework 与主 App 的可执行文件缺一不可
+          ls -la kmp/iosApp/.devicebuild/build/TimeReceipt.xcarchive 2>/dev/null | head -8 || echo "(no xcarchive)"
+          # 真正判失败：两个 framework + 模拟器主 App + 真机 archive 缺一不可
           test -d kmp/composeApp/build/bin/iosSimulatorArm64/debugFramework/ComposeApp.framework
+          test -d kmp/composeApp/build/bin/iosArm64/releaseFramework/ComposeApp.framework
           test -d kmp/iosApp/build/Build/Products/Debug-iphonesimulator/TimeReceipt.app
           test -f kmp/iosApp/build/Build/Products/Debug-iphonesimulator/TimeReceipt.app/TimeReceipt
+          test -d kmp/iosApp/.devicebuild/build/TimeReceipt.xcarchive
 
       - name: 上传构建日志（失败时也能下载）
         if: always()
@@ -131,22 +174,15 @@ jobs:
           if-no-files-found: warn
 
       - name: 上传产物
-        uses: actions/upload-artifact@v4
-        with:
-          name: TimeReceipt-ios-simulator
-          # ★ 之前只抓到 3 个 .appex，主 App 的 .app 没进去：
-          #   upload-artifact v4 对含符号链接/大二进制的目录打包不完整。
-          #   改成先打包成 zip 再上传（模拟器 .app 不能装真机，但可供检查/分发准备）。
-          path: |
-            kmp/iosApp/build/Build/Products/Debug-iphonesimulator
-            kmp/composeApp/build/bin/iosSimulatorArm64/debugFramework
-          retention-days: 14
-          include-hidden-files: true
-
-      - name: 归档构建日志
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: ios-build-log
-          path: kmp/iosApp/build.log
-          retention-days: 7
+          name: TimeReceipt-ios-build
+          path: |
+            kmp/iosApp/TimeReceipt-ios-simulator.zip
+            kmp/iosApp/TimeReceipt-ios-xcarchive.zip
+            kmp/composeApp/build/bin/iosSimulatorArm64/debugFramework
+            kmp/composeApp/build/bin/iosArm64/releaseFramework
+          retention-days: 14
+          include-hidden-files: true
+          if-no-files-found: warn
