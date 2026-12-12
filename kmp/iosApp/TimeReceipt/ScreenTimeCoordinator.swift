@@ -183,7 +183,10 @@ public final class ScreenTimeCoordinator: NSObject, ObservableObject {
         MonitorPlan.save(MonitorPlan(tokens: tokens, events: [:]))
 
         // 清掉旧槽位（重排 / 换名字时避免残留两套监控）。
-        center.stopMonitoring(SoftSlots.allNames)
+        // ★ `stopMonitoring(_:)` 的参数是 **[DeviceActivityName]**（数组），
+        //   而 `SoftSlots.allNames` 是 Set → 真机 SDK 直接报
+        //   "cannot convert value of type 'Set<DeviceActivityName>' to expected argument type '[DeviceActivityName]'"。
+        center.stopMonitoring(Array(SoftSlots.allNames))
         center.stopMonitoring([ScreenTimeCoordinator.activityName])
 
         for hour in 0..<24 {
