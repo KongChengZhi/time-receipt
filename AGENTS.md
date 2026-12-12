@@ -15,7 +15,7 @@
 ## 事实基线（已由 root 实测，2026-12-04）
 
 - 真机：`adb -s f6741974`，小米 M332BF，Android 17（SDK 37），1280×2772 / 520 dpi，已连接。
-- 构建链：JDK 21（Zulu 21.38）、Gradle 8.14.6（`D:\gradle-8.14.6\bin\gradle.bat`，发行版已在 `C:\Users\singsky\.gradle\wrapper\dists\gradle-8.14.6-bin\aynuqaj6iwevsbr5c5qdwq08s` 解包）、Android SDK `C:\Users\singsky\AppData\Local\Android\Sdk`（platform 34/36，build-tools 34.0.0/35.0.0/36.1.0）。
+- 构建链：JDK 21（Zulu 21.38）、Gradle 8.14.6（`D:\gradle-8.14.6\bin\gradle.bat`，发行版已在 `<用户目录>\.gradle\wrapper\dists\gradle-8.14.6-bin\aynuqaj6iwevsbr5c5qdwq08s` 解包）、Android SDK `<用户目录>\AppData\Local\Android\Sdk`（platform 34/36，build-tools 34.0.0/35.0.0/36.1.0）。
 - 网络：`dl.google.com` 与 `repo1.maven.org` 可达（200）；`services.gradle.org` 的 HEAD 请求超时，所以**优先用本地 Gradle**，wrapper 只作为可选项。
 - 依赖版本参考（已验证 pom 存在）：AGP 8.13.2、Kotlin 2.4.21。Compose BOM 需 T1 实测可解析版本。
 
@@ -26,12 +26,12 @@
 
 ## ★ 规则 6 · 跑单元测试必须用 ASCII 路径（2026-12-04 实测；2026-12-07 补充：根因 = subst 映射重启后会丢）
 
-工程路径含中文（`D:\Minimax工作区\...`），Gradle 测试 worker 的 classpath 走 JDK 的 `@argfile` 机制，而本机 JDK 21 + 简体中文 Windows 无法在 `@argfile` 里传递非 ASCII 路径 → 所有单测都报 `ClassNotFoundException` → `initializationError`。**与测试代码无关**；编译能过，`assembleDebug` 也不受影响。
+工程路径含中文（`D:\<中文目录>\...`），Gradle 测试 worker 的 classpath 走 JDK 的 `@argfile` 机制，而本机 JDK 21 + 简体中文 Windows 无法在 `@argfile` 里传递非 ASCII 路径 → 所有单测都报 `ClassNotFoundException` → `initializationError`。**与测试代码无关**；编译能过，`assembleDebug` 也不受影响。
 
 统一做法（不改任何构建文件）：先映射一个纯 ASCII 盘符，再从那里执行。
 
 ```
-subst X: D:\Minimax工作区\time-receipt
+subst X: <工程路径>
 Set-Location X:\
 .\gradlew.bat :app:testDebugUnitTest
 ```
@@ -39,8 +39,8 @@ Set-Location X:\
 `subst` 映射在本次开机内有效，**不要解除**（别的任务可能正在用）。构建产物仍在原目录。
 
 > **★ 2026-12-07 实测补充（务必先读）**：`subst` 映射**在机器重启后会丢失**！今早 X: 不存在 → Gradle 回落中文真实路径 → JDK 21 读 `@argfile` 用**平台 ANSI 编码（GBK）**解码 Gradle 写出的 UTF-8 → 路径乱码 → **全部单测 `ClassNotFoundException: initializationError`**。实测证据：`java @argfile` 读 UTF-8 BOM 被 GBK 解成「锘?」。
-> **每次开工第一步**：`powershell -NoProfile -Command "subst"`；**没有 X: 就重建** `powershell -NoProfile -Command 'subst X: "D:\Minimax工作区\time-receipt"'`。
-> 另注意：Gradle 会把 projectDir **规范化回真实路径**（报告链接显示 D:\Minimax工作区），所以 subst 有效纯粹是因为**磁盘上的路径是 ASCII**；`-Dorg.gradle.project.buildDir=<ASCII>` 与 `-PbuildDir=<ASCII>` 在 Gradle 8.14 **均不生效**（前者被当成任务名、后者不改变 buildDirectory），不要浪费时间试。
+> **每次开工第一步**：`powershell -NoProfile -Command "subst"`；**没有 X: 就重建** `powershell -NoProfile -Command 'subst X: "<工程路径>"'`。
+> 另注意：Gradle 会把 projectDir **规范化回真实路径**（报告链接显示真实路径），所以 subst 有效纯粹是因为**磁盘上的路径是 ASCII**；`-Dorg.gradle.project.buildDir=<ASCII>` 与 `-PbuildDir=<ASCII>` 在 Gradle 8.14 **均不生效**（前者被当成任务名、后者不改变 buildDirectory），不要浪费时间试。
 （另一条已验证可行的路是 `-Dorg.gradle.project.buildDir=<ASCII 路径>`，但统一用 `subst` 即可，不要各自发明。）
 
 ## ★ 规则 7 · 真机独占（一次只允许一个 Agent 碰设备）

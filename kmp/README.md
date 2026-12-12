@@ -37,7 +37,7 @@ kmp/
 > 必须先映射 ASCII 盘符：
 
 ```bash
-subst X: "D:\Minimax工作区\time-receipt"
+subst X: "<工程路径>"
 cd X:/kmp
 D:/gradle-8.14.6/bin/gradle.bat :composeApp:assembleDebug
 D:/gradle-8.14.6/bin/gradle.bat :composeApp:testDebugUnitTest
