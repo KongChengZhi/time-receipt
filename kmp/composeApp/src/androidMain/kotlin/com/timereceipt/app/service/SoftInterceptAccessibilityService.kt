@@ -186,19 +186,58 @@ class SoftInterceptAccessibilityService : AccessibilityService() {
     // ---- 事件处理（跑在 worker 单线程上） ----
 
     private fun handleWindowEvent(pkg: String) {
-        // ★ 诊断：确认 worker 线程确实处理到事件
-        Log.i(TAG, "handle event pkg=" + pkg + " fg=" + foregroundPkg + " managed=" + settings.managedPackages.contains(pkg))
         if (!running) return
-        // 系统层窗口：既不是「进入」也不是「离开」。
-        // ★ packageName = 本应用自己的包名（浮窗挂上时系统会派发这条事件）→ 必须忽略，
-        //   否则会被当成「用户离开了被管控 App」→ 浮窗 ~170ms 就被撤掉（真机实测）。
-        //   正解在服务侧（形态 1 的 SystemUiWindows 早有同款实现），宿主侧的时间护栏只是兜底。
-        if (SystemUiPackages.isSystemUi(pkg, packageName)) return
 
+        // ★ 2026-12-12 真机 P0 修复（三处改动）：
+        //
+        // (1) **自身窗口**必须忽略：浮窗挂上时系统会派发一条 packageName = 本应用包名 的事件。
+        //     不忽略 -> 被当成「用户离开了被管控 App」-> 浮窗约 170ms 就被撤掉（真机实测）。
+        //     正解在服务侧（形态 1 的 SystemUiWindows 早有同款实现）。
+        //
+        // (2) **桌面等「真离开」的系统窗口要重置前台状态**。
+        //     真机实测：按 HOME 回桌面后，HyperOS **只派发负一屏（quicksearchbox）的事件**，
+        //     根本不派发 com.miui.home 自己的窗口事件：
+        //       按 HOME -> mCurrentFocus=com.miui.home
+        //               -> 但 a11y event 只有 pkg=com.android.quicksearchbox
+        //     而 quicksearchbox 属于「仍浮在被管控 App 上方」的一类（不能重置），
+        //     于是 foregroundPkg 永远停在被管控 App 上 ->
+        //     用户「退出再回来」被误判成「同一 App 内窗口变化」-> **小票再也不弹**。
+        //
+        // (3) **「同一 App 内窗口变化」不能只看包名**，还要看**时间**：
+        //     同一 App 在短时间内变窗口 = App 内部导航；
+        //     隔了很久再回来 = 一次新的进入（要重新判定要不要弹）。
+        val now = clock.nowMs()
         val managed = settings.managedPackages
+
+        // (1) 自身窗口：忽略（不重置前台状态，也不撤浮窗）
+        if (packageName != null && pkg == packageName) return
+
+        // (2) 桌面这类「真离开」的系统窗口：重置前台状态（用户不在被管控 App 里了）
+        if (SystemUiPackages.leavesApp(pkg)) {
+            val previous = foregroundPkg
+            foregroundPkg = null
+            if (previous != null && managed.contains(previous)) {
+                onLeaveManaged(previous)
+            }
+            return
+        }
+
+        // 其余系统层窗口（负一屏 / 搜索框 / 通知栏 / 输入法…）：
+        // 用户仍「浮在被管控 App 上方」-> 完全忽略（不撤浮窗、不重置前台状态）
+        if (SystemUiPackages.isSystemUi(pkg)) return
+
         if (managed.contains(pkg)) {
-            // 同一个 App 内的窗口变化（对话框 / 新页面）→ 不是新进入。
-            if (pkg == foregroundPkg) return
+            // (3) 同一 App 内的窗口变化：靠**时间**区分「App 内部导航」与「离开后回来」
+            if (pkg == foregroundPkg) {
+                val lastSeen = state.lastSeenAt(pkg)
+                val gapMs = if (lastSeen <= 0L) Long.MAX_VALUE else (now - lastSeen)
+                if (gapMs < SoftSessionRules.SAME_APP_WINDOW_GAP_MS) {
+                    // 短时间内同一 App 变窗口 = App 内部导航 -> 不重复判定
+                    return
+                }
+                // 隔了很久又回到同一个 App = 一次**新的进入** -> 继续往下走
+                foregroundPkg = null
+            }
             foregroundPkg = pkg
             onEnterManaged(pkg)
         } else {
@@ -210,7 +249,6 @@ class SoftInterceptAccessibilityService : AccessibilityService() {
         }
     }
 
-    /** 进入被管控 App：走一次拦截判定。 */
     private fun onEnterManaged(pkg: String) {
         val now = clock.nowMs()
 

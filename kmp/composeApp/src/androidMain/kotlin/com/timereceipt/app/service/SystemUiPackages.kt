@@ -45,6 +45,30 @@ object SystemUiPackages {
         "com.miui.voiceassistant"
     )
 
+    /**
+     * **「真离开」的系统层包名**：这些窗口出现 = 用户**确实离开了**被管控 App。
+     *
+     * * 2026-12-12 真机 P0：按 HOME 回桌面时，HyperOS **只派发负一屏
+     *   （com.android.quicksearchbox）的事件**，**根本不派发 com.miui.home 自己的窗口事件**：
+     *
+     *       按 HOME -> mCurrentFocus=com.miui.home
+     *               -> 但 a11y event 只有 pkg=com.android.quicksearchbox
+     *
+     *   若把所有系统层包名一律忽略，前台包名就永远停在被管控 App 上，
+     *   用户「退出再回来」会被误判成「同一 App 内窗口变化」-> **小票再也不弹**。
+     *
+     * 所以：桌面这一类「真离开」的窗口**要重置前台状态**，
+     * 而负一屏 / 搜索框 / 通知栏 / 输入法这类「仍浮在被管控 App 上方」的**不能重置**。
+     */
+    val LEAVES_APP: Set<String> = setOf(
+        // 桌面（HyperOS 的多任务也在这个进程里）
+        "com.miui.home",
+        "com.miui.newhome",
+        "com.android.launcher",
+        "com.android.launcher3",
+        "com.google.android.apps.nexuslauncher"
+    )
+
     /** 前缀匹配的系统层包名（输入法等一族一个包名的场景）。 */
     val PREFIXES: List<String> = listOf(
         // AOSP 输入法（含 com.android.inputmethod.latin）
@@ -68,6 +92,16 @@ object SystemUiPackages {
      *   不忽略的话 → 被当成「用户离开了被管控 App」→ 浮窗约 170ms 就被撤掉（真机实测）。
      *   形态 1 的 `SystemUiWindows` 早就有同款实现（`ownPackage` 形参 + 清单含自身包名）。
      */
+    /**
+     * 这个包名是不是「真离开」被管控 App 的系统窗口（桌面等）。
+     *
+     * 命中时：应重置服务侧记录的前台包名（用户在桌面，不在 App 里）。
+     * 不命中时（负一屏 / 搜索框 / 通知栏 / 输入法等）：用户仍「浮在被管控 App 上方」，
+     * 小票必须留在屏幕上。
+     */
+    fun leavesApp(packageName: String?): Boolean =
+        packageName != null && packageName in LEAVES_APP
+
     fun isSystemUi(packageName: String?, ownPackage: String? = null): Boolean {
         if (packageName.isNullOrEmpty()) return false
         if (ownPackage != null && packageName == ownPackage) return true
