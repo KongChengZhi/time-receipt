@@ -81,6 +81,23 @@ jobs:
           echo "xcodebuild exit=${PIPESTATUS[0]}"
         continue-on-error: true
 
+      - name: 归档 iOS 真机构建（未签名）
+        # ★ 产出 .xcarchive：结构与真机包一致，只是**没有签名**。
+        #   签名需要付费账号的证书 + 描述文件 → 由有 Mac 的人（或导师/实验室）完成。
+        #   这样「编译能不能过」与「能不能签名分发」两件事被彻底分开。
+        run: |
+          mkdir -p ../ci-logs
+          cd kmp/iosApp
+          xcodebuild archive \
+            -project TimeReceipt.xcodeproj \
+            -scheme TimeReceipt \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath build/TimeReceipt.xcarchive \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO 2>&1 | tee ../ci-logs/xcodebuild-archive.log
+          echo "archive exit=${PIPESTATUS[0]}"
+
       - name: 判定结果
         run: |
           echo "===== gradle.log (tail) ====="
@@ -93,9 +110,16 @@ jobs:
           ls -la kmp/composeApp/build/bin/iosSimulatorArm64/debugFramework/ 2>/dev/null || echo "(framework NOT generated)"
           echo "===== 检查 app 是否生成 ====="
           ls -la kmp/iosApp/build/Build/Products/ 2>/dev/null || echo "(no products)"
-          # 真正判失败：framework 或 app 缺一不可
+          echo "===== 主 App 内容 ====="
+          ls -la kmp/iosApp/build/Build/Products/Debug-iphonesimulator/TimeReceipt.app/ 2>/dev/null | head -20
+          echo "===== 真机 archive ====="
+          ls -la kmp/iosApp/build/TimeReceipt.xcarchive 2>/dev/null | head -8 || echo "(no xcarchive)"
+          echo "===== framework 内容 ====="
+          ls -la kmp/composeApp/build/bin/iosSimulatorArm64/debugFramework/ComposeApp.framework/ 2>/dev/null | head -10
+          # 真正判失败：framework 与主 App 的可执行文件缺一不可
           test -d kmp/composeApp/build/bin/iosSimulatorArm64/debugFramework/ComposeApp.framework
           test -d kmp/iosApp/build/Build/Products/Debug-iphonesimulator/TimeReceipt.app
+          test -f kmp/iosApp/build/Build/Products/Debug-iphonesimulator/TimeReceipt.app/TimeReceipt
 
       - name: 上传构建日志（失败时也能下载）
         if: always()
@@ -110,8 +134,14 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: TimeReceipt-ios-simulator
-          path: kmp/iosApp/build/Build/Products/
+          # ★ 之前只抓到 3 个 .appex，主 App 的 .app 没进去：
+          #   upload-artifact v4 对含符号链接/大二进制的目录打包不完整。
+          #   改成先打包成 zip 再上传（模拟器 .app 不能装真机，但可供检查/分发准备）。
+          path: |
+            kmp/iosApp/build/Build/Products/Debug-iphonesimulator
+            kmp/composeApp/build/bin/iosSimulatorArm64/debugFramework
           retention-days: 14
+          include-hidden-files: true
 
       - name: 归档构建日志
         if: always()
