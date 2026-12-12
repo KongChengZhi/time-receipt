@@ -106,6 +106,17 @@ public enum TimeReceiptGroup {
         "ios.soft.dismissed_at.\(index)"
     }
 
+    /// 某 App 最近一次**弹出**小票的时刻（Unix 毫秒；每 App 一个）。
+    ///
+    /// ★ **2026-12-12 新增**（形态 2 两端判定对齐）：
+    ///   小票是系统托管的 Shield 卡片 → 由 `ShieldConfiguration` 扩展在弹卡时写这里。
+    ///   ★ **只作数据留存，不参与屏蔽判定**（决策 2：iOS 上「不弹卡」只有撤盾一条路，
+    ///   而盾只能整点槽位重装 → 10 分钟冷却在 iOS 上无法实现 → 冷却期降级为纯数据）。
+    ///   键名与 Kotlin 侧的 `IosAppGroup.softShownAtKey(index:)` **逐字一致**。
+    public static func softShownAtKey(index: Int) -> String {
+        "ios.soft.shown_at.\(index)"
+    }
+
     /// 软拦截事件队列上限。
     public static let softEventLimit = 64
 }

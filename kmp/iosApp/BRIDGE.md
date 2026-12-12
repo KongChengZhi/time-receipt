@@ -244,20 +244,27 @@ Darwin 通知 → **主 App 回到前台时**取走并打开（见 §7）。
 | ② Kotlin 写入 | `IosAppGroup.KEY_SOFT_DECISION` = `ios.soft.decision` | `{ enabled, hasActivePlan, limit, entryIndexThreshold, blocked: { "<下标>": true }, preparedAtMs }` |
 | ③ Swift 读取 | `Shared/SoftPayload.swift` 的 `SoftDecision` | `blocked["<下标>"] == true` → 该 App 不该再弹 |
 | ④ Swift 执行 | `SoftArming.apply()` → `store.shield.applications` | 该拦的装上盾；被 blocked 的**从集合里摘掉**（= 撤盾） |
-| ⑤ 即时复查 | `SoftArming.isBlockedNow(index:)` | 用户正在被管控 App 里点按钮时（主 App 不在前台），用 **Kotlin 写下的时长参数**（`limit` / `cooldownMs` / `dismissalSilenceMs`）+ **本地真值时间戳**（`ios.soft.shown_at.<i>` / `ios.soft.dismissed_at.<i>`）做**时间比较** → 命中就立刻撤盾（`SoftArming.unshield(token:)`） |
+| ⑤ 即时复查 | `SoftArming.isBlockedNow(index:)` | 用户正在被管控 App 里点按钮时（主 App 不在前台），用 **Kotlin 写下的时长参数**（`limit` / `dismissalSilenceMs`）+ **本地真值时间戳**（`ios.soft.dismissed_at.<i>`）做**时间比较** → 命中就立刻撤盾（`SoftArming.unshield(token:)`）。★ **不读 `cooldownMs`**（决策 2，见下） |
 
 ★ ⑤ 存在的理由：Kotlin 的 `blocked` 快照只在主 App 运行时更新，
 而「连续划走达上限」这条规则恰好发生在用户点按钮的那一刻（主 App 挂起）→
 不即时复查就要等最长一整个槽位。**规则参数仍然全部来自 Kotlin**，扩展只提供它才知道的真值计数。
 
-★★ **两端判定必须一致（2026-12-12 修订）**：「弹不弹」在两端是**同一套时间维度规则**——
-冷却期 10 分钟（`SoftDecisionRules.COOLDOWN_MS`）+ 连续划走达上限后的静默期 30 分钟
-（`SoftDecisionRules.DISMISSAL_SILENCE_MS`，到期自动恢复 = 惩罚为零）。
-- **进入次数（`entryIndexThreshold`）不再参与判定**：Android 侧已废除
-  （旧规则「第二次进入且无计划就不弹」让形态 2 退化成一次性提示，与研究假设矛盾）；
-  iOS 侧原实现还在用它 → **已删除该分支**，字段仅保留以便解旧快照。
-- Swift 侧**不再重写规则语义**：判定快照里带的是**时长**（`cooldownMs` / `dismissalSilenceMs`），
+★★ **两端判定的对齐（2026-12-12 修订）**：
+
+| 规则 | Android | iOS |
+|---|---|---|
+| 冷却期 10 分钟（`COOLDOWN_MS`） | ✅ 抑制弹票 | ❌ **只作数据，不参与屏蔽判定**（决策 2） |
+| 划走静默期 30 分钟（`DISMISSAL_SILENCE_MS`，到期自动恢复 = 惩罚为零） | ✅ | ✅ |
+| 进入次数（`entryIndexThreshold`） | ❌ 已废除 | ❌ **已删除该分支**（字段仅保留以便解旧快照） |
+
+- **为什么 iOS 上冷却期不抑制弹卡**（决策 2）：iOS 上「不弹卡」只有**撤盾**一条路，
+  而盾**只能整点槽位重装** → 实现 10 分钟冷却的实际效果是「每小时最多一张卡」，
+  既削弱「每次进入都停一下」的研究假设，又拿不到 10 分钟的粒度。
+  → iOS 的弹卡节拍 = **每次进入都弹**（决策 3）。
+- Swift 侧**不重写规则语义**：判定快照里带的是**时长**（`dismissalSilenceMs`），
   Swift 只做「时间戳 vs 截止时刻」的比较；语义真源仍在 commonMain 的 `SoftDecisionRules`。
+- `ios.soft.shown_at.<i>`（最近一次弹出的时刻）在 iOS 上**只作数据留存**，任何判定都不读它。
 
 ★ **「撤销屏蔽 ≠ 不记录」**：撤盾之后用户仍然可以进那个 App（只是不再弹卡）；
 弹卡次数与划走次数由 `ShieldConfiguration`（进入时）与 `ShieldAction`（点按钮时）分别计数，
@@ -307,7 +314,7 @@ Kotlin 侧据 `onSoftEvent` 记 `InterventionEvent`（规格 §6）。
 | `ios.soft.entries.<i>` | Int | ShieldConfiguration 扩展 | 扩展 + 主 App | 该 App 已弹卡次数 |
 | `ios.soft.dismissals.<i>` | Int | ShieldAction 扩展 | 扩展 + 主 App | 该 App 连续划走次数 |
 | `ios.soft.dismissed_at.<i>` | Int（ms） | ShieldAction 扩展 | 扩展 + Kotlin | 最近一次划走时刻（**静默期起点**，30 分钟） |
-| `ios.soft.shown_at.<i>` | Int（ms） | ShieldConfiguration 扩展 | 扩展 + Kotlin | 最近一次**弹出**小票的时刻（**冷却期起点**，10 分钟） |
+| `ios.soft.shown_at.<i>` | Int（ms） | ShieldConfiguration 扩展 | 扩展 + Kotlin | 最近一次**弹出**小票的时刻（★ **只作数据留存**，不参与屏蔽判定 —— 决策 2） |
 
 ★ `ios.soft.content` 与 `ios.soft.decision` 的**写方都是 Kotlin**：
 扩展里没有 Kotlin 运行时，跑不了 `InterceptionContentPolicy`。

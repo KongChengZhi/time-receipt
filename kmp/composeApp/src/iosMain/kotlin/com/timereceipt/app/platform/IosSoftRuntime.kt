@@ -9,6 +9,7 @@ import com.timereceipt.app.data.Settings
 import com.timereceipt.app.domain.ContentInputs
 import com.timereceipt.app.domain.InterceptionContent
 import com.timereceipt.app.domain.InterceptionContentPolicy
+import com.timereceipt.app.domain.InterceptionTiming
 import com.timereceipt.app.domain.SoftDecisionRules
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -98,7 +99,7 @@ internal class IosSoftRuntime private constructor() {
                 // 内容本身与「进入次数」无关（decide() 不用它），给 1 即可；
                 // 「该不该弹」由 shouldShow 判定，不在本文件里做（那是 commonMain 的事）。
                 entryIndex = 1,
-                consecutiveDismissals = maxDismissals(),
+                consecutiveDismissals = maxDismissals(nowMs),
                 hasActivePlan = hasActivePlan
             )
         )
@@ -110,10 +111,18 @@ internal class IosSoftRuntime private constructor() {
                     "enabled" to settings.enabled,
                     "hasActivePlan" to hasActivePlan,
                     "limit" to InterceptionContentPolicy.DISMISSAL_LIMIT,
+                    // ★ 时长参数（Kotlin 写、Swift 读）：Swift 侧**只做时间戳比较**，
+                    //   规则语义仍然只在这里（commonMain 的 SoftDecisionRules）维护。
+                    //   ★ 决策 2：cooldownMs 在 iOS 上**只是纯数据**（不参与屏蔽判定），
+                    //     仍然写进快照是为了让 Swift 侧能读到与 Kotlin 侧一致的时长
+                    //     （解旧快照 + 分析用），**任何判定都不得读它**。
+                    "cooldownMs" to SoftDecisionRules.COOLDOWN_MS,
+                    "dismissalSilenceMs" to SoftDecisionRules.DISMISSAL_SILENCE_MS,
+                    // ★ 已废除：进入次数不再参与判定（字段保留，只为解旧快照）。
                     "entryIndexThreshold" to SoftDecisionRules.ENTRY_INDEX_THRESHOLD,
                     // ★ 「该由 Kotlin 判定、Swift 只执行」的那条通道：
                     //   下标 → 「现在不该再弹了」（true = 撤盾）。
-                    "blocked" to blockedApps(hour, goalText, hasActivePlan),
+                    "blocked" to blockedApps(hour, goalText, hasActivePlan, nowMs),
                     "preparedAtMs" to nowMs
                 )
             )
@@ -154,7 +163,12 @@ internal class IosSoftRuntime private constructor() {
      *   扩展侧的计数（`ios.soft.entries.<i>` / `ios.soft.dismissals.<i>`）
      *   是设备上的真值（它数的是真的弹卡与真的划走）。
      */
-    private fun blockedApps(hour: Int, goalText: String?, hasActivePlan: Boolean): Map<String, Boolean> {
+    private fun blockedApps(
+        hour: Int,
+        goalText: String?,
+        hasActivePlan: Boolean,
+        nowMs: Long
+    ): Map<String, Boolean> {
         val out = LinkedHashMap<String, Boolean>()
         val enabled = settings.enabled
         for (appId in settings.managedPackages) {
@@ -163,10 +177,25 @@ internal class IosSoftRuntime private constructor() {
                 state.entryIndex(appId),
                 IosAppGroup.int(IosAppGroup.softEntriesKey(index))
             )
-            val dismissals = maxOf(
-                state.consecutiveDismissals(appId),
-                IosAppGroup.int(IosAppGroup.softDismissalsKey(index))
+            // ★ 划走计数：Kotlin 自己的计数与扩展侧真值计数的**较大者**
+            //   （静默期已过 → 归零重来，惩罚为零）。
+            val dismissals = mergedDismissals(appId, index, nowMs)
+            // ★ 最近一次划走时刻：Kotlin 的 soft_intervention_state.*.last_dismiss
+            //   与扩展侧的 ios.soft.dismissed_at.<i> 取**较大者**（扩展侧是设备真值）。
+            val lastDismissedAtMs = maxOf(
+                state.lastDismissedAt(appId),
+                IosAppGroup.long(IosAppGroup.softDismissedAtKey(index))
             )
+            // ★ 上次弹票时刻：**刻意传 0**（不提供冷却期信息）。
+            //   取舍出处：`docs/形态2-跨端差异与iOS物理限制.md` §三 决策 2 ——
+            //   iOS 上「不弹卡」只有**撤盾**一条路，而盾**只能整点槽位重装**
+            //   → 实现「10 分钟冷却」的实际效果是「每小时最多一张卡」，
+            //   既削弱「每次进入都停一下」这个研究假设，又拿不到 10 分钟粒度。
+            //   所以**冷却期在 iOS 上是纯数据**（Swift 侧写 ios.soft.shown_at.<i> 留存），
+            //   **不参与屏蔽判定**；iOS 参与判定的只有「总开关」与「划走静默期」。
+            val lastShownAtMs = 0L
+            // ★ 用**带时间信息**的完整重载（此前用的是兼容重载 → iOS 上
+            //   划走达上限会**永久**静默，与 Android 的 30 分钟自动恢复不一致）。
             val show = InterceptionContentPolicy.shouldShow(
                 enabled = enabled,
                 inputs = ContentInputs(
@@ -175,6 +204,11 @@ internal class IosSoftRuntime private constructor() {
                     entryIndex = entries,
                     consecutiveDismissals = dismissals,
                     hasActivePlan = hasActivePlan
+                ),
+                timing = InterceptionTiming(
+                    nowMs = nowMs,
+                    lastShownAtMs = lastShownAtMs,
+                    lastDismissedAtMs = lastDismissedAtMs
                 )
             )
             out[index.toString()] = !show
@@ -199,7 +233,11 @@ internal class IosSoftRuntime private constructor() {
         val label = appLabel?.takeIf { it.isNotBlank() } ?: ManagedApp.FALLBACK_LABEL
         val dismissed = kind == KIND_DISMISSED
         when (kind) {
-            KIND_DISMISSED -> state.recordDismissal(id)
+            // ★ 带时间戳：此前走的是**无时间戳**重载 → Kotlin 侧永远拿不到
+            //   「最近一次划走时刻」→ 静默期（30 分钟）无从起算。
+            //   事件时刻用 Swift 回传的 atMs（就是用户点按钮的那一刻），
+            //   拿不到时退回本地时钟。
+            KIND_DISMISSED -> state.recordDismissal(id, if (atMs > 0L) atMs else clock.nowMs())
             KIND_RECORD_PLAN -> Unit // 「先记一下」= 想认真对待 → 不计入连续划走
             else -> Unit
         }
@@ -223,13 +261,52 @@ internal class IosSoftRuntime private constructor() {
     }
 
     /** 被管控应用里的最大连续划走次数（语气档位取它）。 */
-    private fun maxDismissals(): Int {
+    private fun maxDismissals(nowMs: Long): Int {
         var max = 0
         for (id in settings.managedPackages) {
-            val value = state.consecutiveDismissals(id)
+            val index = IosPayloads.appIndexOf(id)
+            // ★ 与判定用**同一套**合并计数（Kotlin 侧 + 扩展侧真值）→
+            //   语气档位（FIRM / GENTLE）在两端可比。
+            val value = mergedDismissals(id, index, nowMs)
             if (value > max) max = value
         }
         return max
+    }
+
+    /**
+     * 某 App 的连续划走次数（**Kotlin 侧计数与扩展侧真值计数的较大者**）。
+     *
+     * - Kotlin 侧：`soft_intervention_state.<appId>.dismiss`（主 App 收到事件时记）；
+     * - 扩展侧：`ios.soft.dismissals.<i>`（ShieldAction 扩展记，**设备上的真值**）。
+     *
+     * ★ 静默期已过 → 计数**归零重来**（惩罚为零）：
+     *   扩展侧的计数是累加的（Swift 侧只在划走那一刻归零）→
+     *   这里按**合并后的**时间戳再兜一次，
+     *   否则 iOS 上「划走达上限」会变成**永久**惩罚（与 Android 不一致），
+     *   且语气档位永远停在 FIRM。
+     */
+    private fun mergedDismissals(appId: String, index: Int?, nowMs: Long): Int {
+        // ★ 带 nowMs：Kotlin 侧计数在静默期过期时自动归零（惩罚为零）。
+        val kotlinCount = state.consecutiveDismissals(appId, nowMs)
+        val extensionCount = if (index == null) {
+            0
+        } else {
+            IosAppGroup.int(IosAppGroup.softDismissalsKey(index))
+        }
+        val raw = maxOf(kotlinCount, extensionCount)
+        if (raw < InterceptionContentPolicy.DISMISSAL_LIMIT) return raw
+        // ★ 最近一次划走时刻：Kotlin 的 soft_intervention_state.*.last_dismiss
+        //   与扩展侧的 ios.soft.dismissed_at.<i> 取**较大者**（扩展侧是设备真值）。
+        val kotlinLast = state.lastDismissedAt(appId)
+        val extensionLast = if (index == null) {
+            0L
+        } else {
+            IosAppGroup.long(IosAppGroup.softDismissedAtKey(index))
+        }
+        val lastDismissedAtMs = maxOf(kotlinLast, extensionLast)
+        // 静默期已过（或压根没有划走时间戳 = 旧版遗留计数）→ 不继承惩罚。
+        if (!SoftDecisionRules.isSilenceActive(raw, lastDismissedAtMs, nowMs)) return 0
+        return raw
     }
 
     /** 事件时刻落在本地时区的第几小时。 */

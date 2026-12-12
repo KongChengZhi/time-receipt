@@ -22,14 +22,24 @@ import Foundation
 final class ShieldConfiguration: ShieldConfigurationDataSource {
 
     override func configuration(shielding application: Application) -> ManagedSettingsUI.ShieldConfiguration {
+        // ★ `application.token` 是 **optional**（Application 可以只按 bundle id 构造 → 没有 token），
+        //   必须先拆包再用（与 ShieldAction 的写法一致）。
+        //   真机 SDK 编译错误：value of optional type 'ApplicationToken?' must be unwrapped。
+        guard let token = application.token else {
+            return makeConfiguration(appLabel: application.localizedDisplayName)
+        }
         // 「进入被管控应用」计数（每 App 一个）。
         // ★ 系统**每次**进入被 shield 的 App 都会回调这里 → 这就是 iOS 上的「进入次数」。
-        if let index = MonitorPlan.load()?.index(ofToken: application.token) {
+        if let index = MonitorPlan.load()?.index(ofToken: token) {
             SoftCounters.bumpEntries(index: index)
-            // 若 Kotlin 写的规则说「已经不该再打扰」（连续划走达上限 / 无计划且进入次数达标）
+            // ★ 弹卡时刻（2026-12-12 新增）：**只作数据留存，不参与屏蔽判定**
+            //   （决策 2：iOS 上没有「弹卡冷却」——只有撤盾一条路，而盾只能整点槽位重装）。
+            //   与 Android 侧「上次成功弹出小票的时刻」同义 → 便于跨端比对同一时刻。
+            SoftCounters.markShown(index: index, atMs: Int(Date().timeIntervalSince1970 * 1000))
+            // 若 Kotlin 写的规则说「已经不该再打扰」（划走达上限且仍在静默期内）
             // → **撤盾**：这一次卡片已经要显示了，但**下一次进入就不会再弹**。
             if SoftArming.isBlockedNow(index: index) {
-                SoftArming.unshield(token: application.token)
+                SoftArming.unshield(token: token)
             }
         }
         return makeConfiguration(appLabel: application.localizedDisplayName)

@@ -73,6 +73,31 @@ internal object IosAppGroup {
     fun softDismissalsKey(index: Int): String = "ios.soft.dismissals." + index
 
     /**
+     * 某 App 最近一次划走时刻的键（与 Swift 的 `TimeReceiptGroup.softDismissedAtKey(index:)` 逐字一致）。
+     *
+     * ★ 单位是**毫秒**（Unix 毫秒）→ 必须用 [long] 读（Int 装不下），
+     *   读法与 Swift 的 `SoftCounters.dismissedAt(index:)` 配对。
+     */
+    fun softDismissedAtKey(index: Int): String = "ios.soft.dismissed_at." + index
+
+    /**
+     * 某 App 最近一次**弹出**小票时刻的键（与 Swift 的 `TimeReceiptGroup.softShownAtKey(index:)` 逐字一致）。
+     *
+     * ★ **2026-12-12 新增**（形态 2 两端判定对齐）：
+     *   iOS 上小票是**系统托管**的 Shield 卡片，由 ShieldConfiguration 扩展在弹卡时写这个键。
+     *   单位是**毫秒** → 必须用 [long] 读。
+     *
+     * ★★ **决策 2（2026-12-12 root 拍板）**：**冷却期不参与 iOS 的屏蔽判定**
+     *   （出处：`docs/形态2-跨端差异与iOS物理限制.md` §三 决策 2 ——
+     *   iOS 上「不弹卡」只有撤盾一条路，而盾只能整点槽位重装
+     *   → 实现「10 分钟冷却」的实际效果是「每小时最多一张卡」，
+     *   既削弱「每次进入都停一下」的研究假设，又拿不到 10 分钟粒度）。
+     *   所以本键在 iOS 上**只作数据留存**（供分析），**任何判定都不得读它**
+     *   （[IosSoftRuntime.blockedApps] 刻意传 `lastShownAtMs = 0L`）。
+     */
+    fun softShownAtKey(index: Int): String = "ios.soft.shown_at." + index
+
+    /**
      * 软拦截判定快照（JSON）：
      * { enabled, hasActivePlan, limit, entryIndexThreshold, blocked: { "<下标>": true }, preparedAtMs }。
      *
@@ -89,10 +114,18 @@ internal object IosAppGroup {
     /** 读字符串；缺失返回 null。 */
     fun string(key: String): String? = defaults.stringForKey(key)
 
-    /** 读整数；缺失返回 0。 */
+    /** 读整数（**只给小计数用**）；缺失返回 0。 */
     fun int(key: String): Int = defaults.integerForKey(key).toInt()
 
-    /** 读长整数（毫秒时间戳必须用它，Int 装不下）。缺失返回 0。 */
+    /**
+     * 读长整数（**毫秒时间戳必须用它**）；缺失返回 0。
+     *
+     * ★ 为什么不能走 [int]：毫秒时间戳约 1.8e12，**超出 Int 范围（2.1e9）**，
+     *   一旦被截断读回来就是乱码（负数 / 别的时刻）→ 冷却期与静默期全部失效。
+     *   NSUserDefaults.integerForKey 返回的是 **NSInteger（64 位）**，
+     *   这里**原样返回、不做任何 .toInt()**。
+     * ★ 时刻类键（ios.soft.shown_at.* / ios.soft.dismissed_at.*）**一律用本函数**。
+     */
     fun long(key: String): Long = defaults.integerForKey(key)
 
     /** 读布尔；缺失返回 false。 */

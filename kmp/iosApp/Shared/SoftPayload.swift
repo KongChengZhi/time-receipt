@@ -54,7 +54,24 @@ public struct SoftDecision: Codable, Equatable {
     public var hasActivePlan: Bool
     /// 连续划走多少次就不再打扰（规格 §4.2 的 DISMISSAL_LIMIT = 3）。
     public var limit: Int
+    /// 冷却期时长（毫秒；Kotlin 的 `SoftDecisionRules.COOLDOWN_MS` = 600_000 = 10 分钟）。
+    ///
+    /// ★ **2026-12-12 新增**：判定快照里带的是**时长**，Swift 只做「时间戳 vs 截止时刻」的比较，
+    ///   **不在 Swift 里重写规则语义**（规则真源仍在 Kotlin 的 `SoftDecisionRules`）。
+    ///
+    /// ★★ **决策 2（2026-12-12 root 拍板）**：**冷却期在 iOS 上不参与屏蔽判定** →
+    ///   本字段在 iOS 侧**只是纯数据**（供分析），**任何判定都不得读它**
+    ///   （见 `SoftArming.isBlockedNow(index:)`）。字段保留只为解旧快照 + 与 Kotlin 侧对齐。
+    public var cooldownMs: Int
+    /// 划走静默期时长（毫秒；Kotlin 的 `SoftDecisionRules.DISMISSAL_SILENCE_MS` = 1_800_000 = 30 分钟）。
+    ///
+    /// ★ **2026-12-12 新增**：达上限后安静 30 分钟，**到期自动恢复**（惩罚为零，不是永久静默）。
+    public var dismissalSilenceMs: Int
     /// 「进入次数」阈值（Kotlin 的 `SoftDecisionRules.ENTRY_INDEX_THRESHOLD` = 2）。
+    ///
+    /// ★ **已废弃**：进入次数**不再参与**「弹不弹」的判定（Android 侧已废除；
+    ///   旧规则「第二次进入且无计划就不弹」让形态 2 退化成一次性提示，与研究假设矛盾）。
+    ///   字段保留**只为能解旧快照**，任何判定都不得读它。
     public var entryIndexThreshold: Int
     /// **Kotlin 的判定结果**：下标 → 「现在不该再弹了」（true = 该撤盾）。
     ///
@@ -69,6 +86,8 @@ public struct SoftDecision: Codable, Equatable {
         enabled: Bool,
         hasActivePlan: Bool,
         limit: Int,
+        cooldownMs: Int = SoftDecision.defaultCooldownMs,
+        dismissalSilenceMs: Int = SoftDecision.defaultDismissalSilenceMs,
         entryIndexThreshold: Int,
         blocked: [String: Bool],
         preparedAtMs: Int
@@ -76,21 +95,35 @@ public struct SoftDecision: Codable, Equatable {
         self.enabled = enabled
         self.hasActivePlan = hasActivePlan
         self.limit = limit
+        self.cooldownMs = cooldownMs
+        self.dismissalSilenceMs = dismissalSilenceMs
         self.entryIndexThreshold = entryIndexThreshold
         self.blocked = blocked
         self.preparedAtMs = preparedAtMs
     }
 
     private enum CodingKeys: String, CodingKey {
-        case enabled, hasActivePlan, limit, entryIndexThreshold, blocked, preparedAtMs
+        case enabled, hasActivePlan, limit, cooldownMs, dismissalSilenceMs, entryIndexThreshold, blocked, preparedAtMs
     }
 
+    /// 默认冷却期（毫秒）= 10 分钟（与 Kotlin 的 `SoftDecisionRules.COOLDOWN_MS` 一致）。
+    public static let defaultCooldownMs = 600_000
+
+    /// 默认划走静默期（毫秒）= 30 分钟（与 Kotlin 的 `SoftDecisionRules.DISMISSAL_SILENCE_MS` 一致）。
+    public static let defaultDismissalSilenceMs = 1_800_000
+
     /// 容忍缺字段（旧版本 App Group 里的快照也要能读）。
+    ///
+    /// ★ `cooldownMs` / `dismissalSilenceMs` 用 `decodeIfPresent ?? 默认值`：
+    ///   旧快照里没有这两个字段 → 用与 Kotlin 侧常量相同的默认值，
+    ///   不能因为字段缺失就退化成「永不冷却 / 永不静默」。
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? false
         hasActivePlan = try c.decodeIfPresent(Bool.self, forKey: .hasActivePlan) ?? false
         limit = try c.decodeIfPresent(Int.self, forKey: .limit) ?? 0
+        cooldownMs = try c.decodeIfPresent(Int.self, forKey: .cooldownMs) ?? SoftDecision.defaultCooldownMs
+        dismissalSilenceMs = try c.decodeIfPresent(Int.self, forKey: .dismissalSilenceMs) ?? SoftDecision.defaultDismissalSilenceMs
         entryIndexThreshold = try c.decodeIfPresent(Int.self, forKey: .entryIndexThreshold) ?? 2
         blocked = try c.decodeIfPresent([String: Bool].self, forKey: .blocked) ?? [:]
         preparedAtMs = try c.decodeIfPresent(Int.self, forKey: .preparedAtMs) ?? 0
@@ -191,19 +224,42 @@ public enum SoftCounters {
     }
 
     /// 连续划走次数 +1，返回新值。
+    ///
+    /// ★ **惩罚为零**（2026-12-12）：静默期已过 → 计数**归零重来**。
+    ///   本计数是**累加**的（此前永远不清零）→ 若不清零，达上限后每次划走都
+    ///   会立刻重新触发 30 分钟静默，而 Android 侧是会归零重来的 → 两端口径不一致。
+    ///   归零条件用的时长来自 **Kotlin 写的判定快照**（`dismissalSilenceMs` / `limit`），
+    ///   Swift 侧不自己定义规则。
     @discardableResult
     public static func bumpDismissals(index: Int) -> Int {
-        let next = dismissals(index: index) + 1
+        let base = dismissalsAfterSilenceExpiry(index: index)
+        let next = base + 1
         SharedState.shared.setInt(next, forKey: TimeReceiptGroup.softDismissalsKey(index: index))
         return next
     }
 
+    /// 静默期已过时的「归零后」计数（未过期则原样返回）。
+    private static func dismissalsAfterSilenceExpiry(index: Int) -> Int {
+        let current = dismissals(index: index)
+        guard current > 0 else { return current }
+        guard let decision = SoftArming.decision() else { return current }
+        guard decision.limit > 0, current >= decision.limit else { return current }
+        guard decision.dismissalSilenceMs > 0 else { return current }
+        let last = dismissedAt(index: index)
+        // 没有划走时间戳（旧版遗留计数）→ 不继承旧惩罚，不归零也不清惩罚。
+        guard last > 0 else { return current }
+        let now = Int(Date().timeIntervalSince1970 * 1000)
+        guard now - last >= decision.dismissalSilenceMs else { return current }
+        return 0
+    }
+
     /// 最近一次划走的时刻（Unix 毫秒；0 = 从没划过）。
     ///
-    /// ★ **只作数据留存**，不再用来抑制弹卡：
-    ///   形态 2 的研究假设是「每次进入都停一下」，
-    ///   划走之后**下一次进入仍要弹**（否则「弹了多少次」这个主指标会被稀释）。
-    ///   「不再打扰」的唯一实现点是 Kotlin 的 `shouldShow` 判定 → 撤盾。
+    /// ★ **静默期的起点**（2026-12-12 起参与判定）：
+    ///   连续划走达上限后，安静 [SoftDecision.dismissalSilenceMs] 毫秒 → 到期自动恢复。
+    ///   ★ 形态 2 的研究假设仍是「每次进入都停一下」——
+    ///   静默期只是**连续划走达上限后**的一段可恢复冷静期，不是永久封死。
+    ///   ★ 没有时间戳（0）= 旧版本遗留计数 → **不继承惩罚**（判为没有静默期）。
     public static func dismissedAt(index: Int) -> Int {
         SharedState.shared.int(forKey: TimeReceiptGroup.softDismissedAtKey(index: index), default: 0)
     }
@@ -211,6 +267,25 @@ public enum SoftCounters {
     /// 记下「刚刚划走」（数据留存 + 供 Kotlin 侧读）。
     public static func markDismissed(index: Int, atMs: Int) {
         SharedState.shared.setInt(atMs, forKey: TimeReceiptGroup.softDismissedAtKey(index: index))
+    }
+
+    /// 最近一次**弹出**小票的时刻（Unix 毫秒；0 = 从没弹过）。
+    ///
+    /// ★ **只作数据留存，不参与屏蔽判定**（决策 2，2026-12-12）：
+    ///   iOS 上没有「弹卡冷却」（见 `SoftArming.isBlockedNow(index:)`）→
+    ///   本时间戳只留作后续分析（与 Android 侧「上次成功弹出的时刻」同义，便于跨端比对）。
+    ///   键名与 Kotlin 侧的 `IosAppGroup.softShownAtKey(index:)` **逐字一致**。
+    public static func shownAt(index: Int) -> Int {
+        SharedState.shared.int(forKey: TimeReceiptGroup.softShownAtKey(index: index), default: 0)
+    }
+
+    /// 记下「刚刚弹出」（**只作数据留存**，不参与屏蔽判定 —— 决策 2）。
+    ///
+    /// ★ 由 `ShieldConfiguration` 扩展在弹卡时调用 —— 卡片真正弹出来的那一刻。
+    ///   iOS 上没有「弹卡冷却」，所以这个时刻**不参与任何判定**，
+    ///   只作为分析数据留存（Android 侧则用它当冷却期起点）。
+    public static func markShown(index: Int, atMs: Int) {
+        SharedState.shared.setInt(atMs, forKey: TimeReceiptGroup.softShownAtKey(index: index))
     }
 }
 
@@ -260,20 +335,43 @@ public enum SoftArming {
         decision.blocked["\(index)"] == true
     }
 
-    /// **即时复查**：用 Kotlin 写下的**规则参数** + 本地真值计数，算出现在该不该撤盾。
+    /// **即时复查**：用 Kotlin 写下的**规则时长** + 本地真值时间戳，算出现在该不该撤盾。
     ///
     /// ★ 为什么需要它：Kotlin 的 `blocked` 快照只在**主 App 运行时**更新，
     ///   而用户是在被管控 App 里点的按钮（主 App 挂着，不在前台）→
     ///   「连续划走达上限」这条规则不能等下一次快照（最长会等一整个槽位）。
-    ///   这里的规则参数（`limit` / `entryIndexThreshold` / `hasActivePlan`）
-    ///   **全部来自 Kotlin 的快照**，扩展只提供它自己才知道的真值计数
-    ///   （刚发生的这次划走 / 这次进入）。
+    ///   这里的规则参数（`limit` / `cooldownMs` / `dismissalSilenceMs`）
+    ///   **全部来自 Kotlin 的快照**，扩展只提供它自己才知道的真值时间戳
+    ///   （刚发生的这次划走 / 这次弹出）。
+    ///
+    /// ★★ **2026-12-12 修订（两端判定必须一致）**：判定改成**时间维度**，
+    ///   与 Android 侧的 `SoftDecisionRules` 同一套语义：
+    ///   1. 连续划走达上限 **且** 仍在静默期内（距最近一次划走 < `dismissalSilenceMs`）→ 撤盾；
+    ///      静默期**到期自动恢复**（惩罚为零，不是永久静默）。
+    ///
+    /// ★★ **决策 2（2026-12-12 root 拍板）**：**冷却期不参与 iOS 的屏蔽判定**。
+    ///   取舍出处：`docs/形态2-跨端差异与iOS物理限制.md` §三 决策 2 ——
+    ///   iOS 上「不弹卡」只有**撤盾**一条路，而盾**只能整点槽位重装**
+    ///   → 实现「10 分钟冷却」的实际效果是「每小时最多一张卡」，
+    ///   既削弱「每次进入都停一下」这个研究假设，又拿不到 10 分钟粒度。
+    ///   所以冷却信息在 iOS 上**只是纯数据**（`ios.soft.shown_at.<i>` 留存供分析），
+    ///   **任何判定都不得读它**（`SoftDecision.cooldownMs` 字段保留只为解旧快照 + 纯数据）。
+    ///   ★ 因此 iOS 端「弹卡节拍 = 每次进入」（决策 3），
+    ///     只有「连续划走达上限且仍在 30 分钟静默期内」才撤盾。
+    ///   ★ **进入次数不再参与判定**（`entryIndexThreshold` 字段保留只为解旧快照）。
+    ///   ★ Swift 侧**只做时间戳比较**，不再重写规则语义（时长由 Kotlin 写进快照）。
     public static func isBlockedNow(index: Int) -> Bool {
         guard let decision = decision() else { return false }
-        // 规则 1：连续划走达到上限 → 不再打扰（规格 §4.3 的 DISMISSAL_LIMIT）。
-        if decision.limit > 0, SoftCounters.dismissals(index: index) >= decision.limit { return true }
-        // 规则 2：进入次数达标且没有进行中的计划 → 不再打扰（规格 §4.3 规则 3）。
-        if !decision.hasActivePlan, SoftCounters.entries(index: index) >= decision.entryIndexThreshold { return true }
+        let now = Int(Date().timeIntervalSince1970 * 1000)
+        let dismissals = SoftCounters.dismissals(index: index)
+        let lastDismissed = SoftCounters.dismissedAt(index: index)
+        // 唯一一条规则：连续划走达上限 且 仍在静默期内 → 撤盾。
+        //   ★ 必须有划走时间戳（lastDismissed > 0）：旧版遗留计数没有时间语义 → 不继承惩罚。
+        //   ★ 刻意**不读** cooldownMs / shownAt（决策 2：冷却期不参与 iOS 屏蔽判定）。
+        if decision.limit > 0, dismissals >= decision.limit,
+           lastDismissed > 0, now - lastDismissed < decision.dismissalSilenceMs {
+            return true
+        }
         return false
     }
 
@@ -285,7 +383,7 @@ public enum SoftArming {
     ///   （系统的 shield 机制决定的，不是我们决定的）→ 这正是形态 2 的研究假设：
     ///   「每次进入时给一个稍作停顿」。
     /// ★ **撤盾只发生在两种情况**：
-    ///   1. Kotlin 的 `blocked` 里标了它（不该再打扰：连续划走达上限 / 无计划且进入次数达标 / 总开关关）；
+    ///   1. Kotlin 的 `blocked` 里标了它（不该再打扰：总开关关 / 划走达上限且仍在静默期内）；
     ///   2. 用户在主 App 里取消了勾选（不再出现在 MonitorPlan 里）。
     /// ★ 划走（点「继续」）**不撤盾** —— 撤了就再也弹不出来了（形态 1 的旧实现犯过这个错）。
     ///

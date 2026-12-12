@@ -146,4 +146,67 @@ object SoftDecisionRules {
         if (nowMs <= lastDismissedAtMs) return true
         return (nowMs - lastDismissedAtMs) < silenceMs
     }
+
+    /**
+     * 冷却期的**截止时刻**（绝对毫秒）——「不重复打扰」的时间维度真源。
+     *
+     * ★ 为什么要有这个函数（2026-12-12）：
+     *   把「上次弹过 + 冷却期」换算成一个**绝对时刻**，
+     *   调用方（无论 Kotlin 侧还是别的语言侧）只要比较「now < 截止时刻」即可
+     *   → **同一套算术，两端可比**。
+     *
+     * ★★ **决策 2（2026-12-12 root 拍板）**：**冷却期在 iOS 上不参与屏蔽判定**
+     *   （iOS 上「不弹卡」只有撤盾一条路，而盾只能整点槽位重装
+     *   → 10 分钟冷却实际等于「每小时最多一张卡」）
+     *   → 本函数保留为 **Android 侧口径的显式表达**，
+     *     iOS 侧只留数据（`ios.soft.shown_at.<i>`）供分析，不做冷却判定。
+     *
+     * 语义（与 [isCooldownActive] 严格同源）：
+     * - [lastShownAtMs] <= 0（从未弹过）→ 返回 **0** = 「没有冷却期」；
+     * - 否则 → lastShownAtMs + cooldownMs（截止时刻本身）。
+     *
+     * ★ 与 [isCooldownActive] 的关系：
+     *   对 nowMs > 0 且 cooldownMs > 0，有恒等式
+     *   isCooldownActive(last, now) == (now < cooldownUntilMs(last))
+     *   （「now <= last」（设备时间被往回调）→ 保守按仍在冷却期，
+     *     在截止时刻口径下同样成立：now <= last < last + cooldown）。
+     *   唯一没法用「绝对时刻」表达的是「拿不到时间」（nowMs <= 0）→
+     *   那个分支留在 [isCooldownActive] 里（不判定 = 不弹）。
+     */
+    fun cooldownUntilMs(lastShownAtMs: Long, cooldownMs: Long = COOLDOWN_MS): Long {
+        if (lastShownAtMs <= 0L) return 0L
+        // ★ 用 max(cooldownMs, 1)：这样「now <= last」（设备时间被往回调 → 保守按仍在冷却期）
+        //   这条分支也被「now < 截止时刻」覆盖 → 两个判定在任何入参下完全一致。
+        return lastShownAtMs + maxOf(cooldownMs, 1L)
+    }
+
+    /**
+     * 划走静默期的**截止时刻**（绝对毫秒）——「连续划走达上限后安静一会儿」的口径。
+     *
+     * 语义（与 [isSilenceActive] 严格同源）：
+     * - 划走次数未达 [limit] → 返回 **0** = 「没有静默期」（照弹）；
+     * - 达上限但**没有划走时间戳**（[lastDismissedAtMs] <= 0）→ 返回 **0**
+     *   = 「没有静默期」（旧版遗留计数**不继承惩罚**，惩罚为零）；
+     * - 否则 → lastDismissedAtMs + silenceMs（截止时刻本身）。
+     *
+     * ★ 与 [isSilenceActive] 的关系：
+     *   对 nowMs > 0 且 silenceMs > 0，有恒等式
+     *   isSilenceActive(count, last, now) == (now < silenceUntilMs(count, last))
+     *   （「now <= last」（设备时间被往回调）→ 保守静默，同理成立）。
+     *   [isSilenceActive] 里那条「拿不到时间（nowMs <= 0）→ 保守静默」的分支
+     *   **无法用绝对时刻表达** → 留在原函数里；
+     *   Swift 侧永远拿得到时间（Date()），不涉及这条分支。
+     */
+    fun silenceUntilMs(
+        dismissCount: Int,
+        lastDismissedAtMs: Long,
+        limit: Int = DISMISSAL_LIMIT,
+        silenceMs: Long = DISMISSAL_SILENCE_MS
+    ): Long {
+        if (dismissCount < limit) return 0L
+        if (lastDismissedAtMs <= 0L) return 0L
+        // ★ 同上：max(silenceMs, 1) 让「now <= last」（时间被往回调 → 保守静默）
+        //   也被「now < 截止时刻」覆盖。
+        return lastDismissedAtMs + maxOf(silenceMs, 1L)
+    }
 }
