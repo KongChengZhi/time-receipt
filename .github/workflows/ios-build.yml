@@ -45,27 +45,30 @@ jobs:
 
       - name: 构建 iOS framework（Gradle）
         run: |
+          # ★ 日志目录与工程根同级（workflow 的默认 cwd = 仓库根）
           mkdir -p ci-logs
           cd kmp
           chmod +x gradlew
           echo "gradlew ok, starting gradle..."
           set -o pipefail
+          # tee 而非单纯重定向：重定向目标不存在时 shell 直接报错，
+          # 会把真正的 Gradle 错误一起吃掉（踩过一次）。
           ./gradlew --no-daemon --stacktrace --info \
-            :composeApp:linkDebugFrameworkIosSimulatorArm64 > ../ci-logs/gradle.log 2>&1
-          echo "gradle exit=$?"
+            :composeApp:linkDebugFrameworkIosSimulatorArm64 2>&1 | tee ../ci-logs/gradle.log
+          echo "gradle exit=${PIPESTATUS[0]}"
         continue-on-error: true
 
       - name: 生成 Xcode 工程（XcodeGen）
         run: |
-          mkdir -p ci-logs
+          mkdir -p ../ci-logs
           cd kmp/iosApp
-          xcodegen generate > ../ci-logs/xcodegen.log 2>&1
-          echo "xcodegen exit=$?"
+          xcodegen generate 2>&1 | tee ../ci-logs/xcodegen.log
+          echo "xcodegen exit=${PIPESTATUS[0]}"
         continue-on-error: true
 
       - name: 编译 iOS App（xcodebuild）
         run: |
-          mkdir -p ci-logs
+          mkdir -p ../ci-logs
           cd kmp/iosApp
           xcodebuild build \
             -project TimeReceipt.xcodeproj \
@@ -74,16 +77,18 @@ jobs:
             -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO \
-            CODE_SIGNING_REQUIRED=NO > ../ci-logs/xcodebuild.log 2>&1
-          echo "xcodebuild exit=$?"
+            CODE_SIGNING_REQUIRED=NO 2>&1 | tee ../ci-logs/xcodebuild.log
+          echo "xcodebuild exit=${PIPESTATUS[0]}"
         continue-on-error: true
 
       - name: 判定结果
         run: |
           echo "===== gradle.log (tail) ====="
-          tail -60 kmp/ci-logs/gradle.log 2>/dev/null || echo "(no gradle.log)"
+          tail -80 ci-logs/gradle.log 2>/dev/null || echo "(no gradle.log)"
+          echo "===== xcodegen.log (tail) ====="
+          tail -40 ci-logs/xcodegen.log 2>/dev/null || echo "(no xcodegen.log)"
           echo "===== xcodebuild.log (tail) ====="
-          tail -60 kmp/ci-logs/xcodebuild.log 2>/dev/null || echo "(no xcodebuild.log)"
+          tail -80 ci-logs/xcodebuild.log 2>/dev/null || echo "(no xcodebuild.log)"
           echo "===== 检查 framework 是否生成 ====="
           ls -la kmp/composeApp/build/bin/iosSimulatorArm64/debugFramework/ 2>/dev/null || echo "(framework NOT generated)"
           echo "===== 检查 app 是否生成 ====="
@@ -97,7 +102,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: ios-build-logs
-          path: kmp/ci-logs/
+          path: ci-logs/
           retention-days: 14
           if-no-files-found: warn
 
