@@ -43,19 +43,30 @@ jobs:
       - name: 装 XcodeGen
         run: brew install xcodegen
 
-      - name: 构建（模拟器，不签名）
+      - name: 构建 iOS framework（Gradle）
         run: |
-          set -o pipefail
-          set -e
+          mkdir -p ci-logs
           cd kmp
           chmod +x gradlew
-          # ★ Kotlin/Native 的 Apple target 只在 macOS host 上可编译 → 这里就是唯一的编译现场
-          #   日志同时写到文件：run 日志需要管理员权限才能下载，但 artifact 公开可下，
-          #   这样失败原因能被任何人（包括 issue 里的贡献者）直接看到。
-          ./gradlew --no-daemon --stacktrace \
-            :composeApp:linkDebugFrameworkIosSimulatorArm64 2>&1 | tee ../ci-gradle.log
-          cd iosApp
-          xcodegen generate 2>&1 | tee ../ci-xcodegen.log
+          echo "gradlew ok, starting gradle..."
+          set -o pipefail
+          ./gradlew --no-daemon --stacktrace --info \
+            :composeApp:linkDebugFrameworkIosSimulatorArm64 > ../ci-logs/gradle.log 2>&1
+          echo "gradle exit=$?"
+        continue-on-error: true
+
+      - name: 生成 Xcode 工程（XcodeGen）
+        run: |
+          mkdir -p ci-logs
+          cd kmp/iosApp
+          xcodegen generate > ../ci-logs/xcodegen.log 2>&1
+          echo "xcodegen exit=$?"
+        continue-on-error: true
+
+      - name: 编译 iOS App（xcodebuild）
+        run: |
+          mkdir -p ci-logs
+          cd kmp/iosApp
           xcodebuild build \
             -project TimeReceipt.xcodeproj \
             -scheme TimeReceipt \
@@ -63,19 +74,32 @@ jobs:
             -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO \
-            CODE_SIGNING_REQUIRED=NO 2>&1 | tee ../ci-xcodebuild.log
+            CODE_SIGNING_REQUIRED=NO > ../ci-logs/xcodebuild.log 2>&1
+          echo "xcodebuild exit=$?"
+        continue-on-error: true
+
+      - name: 判定结果
+        run: |
+          echo "===== gradle.log (tail) ====="
+          tail -60 kmp/ci-logs/gradle.log 2>/dev/null || echo "(no gradle.log)"
+          echo "===== xcodebuild.log (tail) ====="
+          tail -60 kmp/ci-logs/xcodebuild.log 2>/dev/null || echo "(no xcodebuild.log)"
+          echo "===== 检查 framework 是否生成 ====="
+          ls -la kmp/composeApp/build/bin/iosSimulatorArm64/debugFramework/ 2>/dev/null || echo "(framework NOT generated)"
+          echo "===== 检查 app 是否生成 ====="
+          ls -la kmp/iosApp/build/Build/Products/ 2>/dev/null || echo "(no products)"
+          # 真正判失败：framework 或 app 缺一不可
+          test -d kmp/composeApp/build/bin/iosSimulatorArm64/debugFramework/ComposeApp.framework
+          test -d kmp/iosApp/build/Build/Products/Debug-iphonesimulator/TimeReceipt.app
 
       - name: 上传构建日志（失败时也能下载）
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: ios-build-logs
-          path: |
-            kmp/ci-gradle.log
-            kmp/ci-xcodegen.log
-            kmp/ci-xcodebuild.log
+          path: kmp/ci-logs/
           retention-days: 14
-          if-no-files-found: ignore
+          if-no-files-found: warn
 
       - name: 上传产物
         uses: actions/upload-artifact@v4
