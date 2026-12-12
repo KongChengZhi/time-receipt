@@ -155,3 +155,52 @@ JVM 侧是 `kotlin.jvm.Volatile` 的 typealias，Native 侧是原生 volatile）
 
 `IosClockPort.utcOffsetMinutes()` 原来把**分类属性** `secondsFromGMT` 当函数调用
 → 改用主接口方法 `secondsFromGMTForDate(NSDate())`。
+
+## 八 · ★ run #12 全绿：iOS 端第一次编译通过（2026-12-12 17:38）
+
+> **这是 iOS 端从「代码写完但一行没编过」到「编译通过」的转折点。**
+
+### job 步骤全表（13 步全 success）
+
+| 步骤 | 结果 |
+| --- | --- |
+| 1–2 Set up job / checkout | success |
+| 3 缓存 Gradle | success |
+| 4 确认 Xcode 版本 | success |
+| 5 装 JDK 21 | success |
+| 6 装 XcodeGen | success |
+| **7 构建 iOS framework（Gradle）** | **success** |
+| **8 生成 Xcode 工程（XcodeGen）** | **success** |
+| **9 编译 iOS App（xcodebuild）** | **success** |
+| 10 判定结果 | success |
+| 11 上传构建日志 | success |
+| 12 上传产物 | success |
+
+### 产物
+
+| artifact | 大小 |
+| --- | --- |
+| `TimeReceipt-ios-simulator` | 5,199 B |
+| `ios-build-logs` | 52,397 B |
+
+### 现在能说 / 不能说
+
+**能说**：
+
+- iOS 侧的 **Kotlin 代码（iosMain 全部）编译通过**
+- iOS 侧的 **Swift 代码（4 个 target）编译通过**
+- XcodeGen 工程能正常生成 → `project.yml` 有效
+- 公共层（commonMain）与 Android 侧不受影响（406 例单测仍全绿）
+
+**还不能说**：
+
+- ❌ **iOS 真机运行过**（需要 Mac + 付费 Apple ID + iPhone）
+- ❌ Shield 卡片实际弹出过、按钮点得动、事件回流过
+- ❌ 「弹了几次 / 划走了几次」在 iOS 上有数据
+- ❌ iOS 与 Android 的文案逐字一致（Kotlin 侧共用同一函数，但**没在真机核对过**）
+
+### 顺带确认的一件事
+
+run #8 那次「第 7/8/9 步全 success、只有判定步骤 failure」不是巧合 ——
+**Kotlin 与 Swift 当时就能编译**，真正卡住的是依赖解析（`iosX64`）。
+把 `iosX64` 去掉后，剩下的就只有源码错误这一层了。
