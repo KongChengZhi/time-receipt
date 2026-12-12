@@ -18,7 +18,16 @@ kotlin {
 
     // iOS targets：Windows 上必须守卫，否则配置阶段即失败（Kotlin/Native 交叉编译 Apple target 仅支持 macOS host）。
     if (org.jetbrains.kotlin.konan.target.HostManager.hostIsMac) {
-        listOf(iosX64(), iosArm64(), iosSimulatorArm64()).forEach { target ->
+        // ★ 2026-12-12：去掉 iosX64。
+        //   Compose Multiplatform 1.11.1 **不再发布 iosX64（32 位 Intel 模拟器）变体**，
+        //   只在 macOS runner 上导致依赖解析失败：
+        //     Could not resolve org.jetbrains.compose.runtime:runtime:1.11.1
+        //     The dependency should target platforms: [iosArm64, iosSimulatorArm64, iosX64]
+        //     Unresolved platforms: [iosX64]
+        //     Resolved platforms: iosArm64 / iosSimulatorArm64   <- 只有 iosX64 挂
+        //   iosX64 对应的 Intel 模拟器在现代 macOS 上已不可用（Apple Silicon 不支持 32 位 x86），
+        //   去掉它对真机（iosArm64）与 Apple Silicon 模拟器（iosSimulatorArm64）都无影响。
+        listOf(iosArm64(), iosSimulatorArm64()).forEach { target ->
             target.binaries.framework {
                 baseName = "ComposeApp"
                 isStatic = true
