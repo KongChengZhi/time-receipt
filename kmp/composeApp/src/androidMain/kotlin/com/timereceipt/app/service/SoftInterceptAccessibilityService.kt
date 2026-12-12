@@ -180,7 +180,10 @@ class SoftInterceptAccessibilityService : AccessibilityService() {
         Log.i(TAG, "handle event pkg=" + pkg + " fg=" + foregroundPkg + " managed=" + settings.managedPackages.contains(pkg))
         if (!running) return
         // 系统层窗口：既不是「进入」也不是「离开」。
-        if (SystemUiPackages.isSystemUi(pkg)) return
+        // ★ packageName = 本应用自己的包名（浮窗挂上时系统会派发这条事件）→ 必须忽略，
+        //   否则会被当成「用户离开了被管控 App」→ 浮窗 ~170ms 就被撤掉（真机实测）。
+        //   正解在服务侧（形态 1 的 SystemUiWindows 早有同款实现），宿主侧的时间护栏只是兜底。
+        if (SystemUiPackages.isSystemUi(pkg, packageName)) return
 
         val managed = settings.managedPackages
         if (managed.contains(pkg)) {

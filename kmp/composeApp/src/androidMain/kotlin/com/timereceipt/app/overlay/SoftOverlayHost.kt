@@ -3,6 +3,7 @@ package com.timereceipt.app.overlay
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import android.view.Gravity
 import android.view.KeyEvent
@@ -135,6 +136,11 @@ class SoftOverlayHost(
      * @param userInitiated true = 用户划走；false = 服务侧主动撤（离开 App / 服务断开等）。
      */
     fun remove(reason: SoftRemovalReason, userInitiated: Boolean) {
+        // ★ 2026-12-12：浮窗「自回声」的正解已移到**服务侧**
+        //   （SoftInterceptAccessibilityService 用 SystemUiPackages.isSystemUi(pkg, packageName)
+        //   忽略自身窗口事件，与形态 1 的 SystemUiWindows 同款）。
+        //   宿主侧曾用「挂上后 1.5 秒内忽略 LEFT_MANAGED_APP」兜底，但那个时间窗会
+        //   **误吞真实的快速划走**（用户挂上后立刻点卡外）→ 已撤掉。
         showGeneration.incrementAndGet()
         if (!showing && currentView == null) {
             Log.i(TAG, "overlay remove requested reason=$reason (not showing; no-op)")
@@ -225,6 +231,14 @@ class SoftOverlayHost(
                 SoftOverlaySpec.AUTO_FADE_MS
             )
             Log.i(TAG, "overlay added pkg=${request.appId}")
+            // 量一下卡片实际有多大（真机取证用：窗口尺寸对不上就是没组合起来）。
+            root.post {
+                Log.i(
+                    TAG,
+                    "overlay measured w=${root.width} h=${root.height} " +
+                        "cardW=${composeView.width} cardH=${composeView.height}"
+                )
+            }
             true
         } catch (t: Throwable) {
             // ★ 把「窗口类型被拒」这件事说清楚：下次看日志不用再猜。

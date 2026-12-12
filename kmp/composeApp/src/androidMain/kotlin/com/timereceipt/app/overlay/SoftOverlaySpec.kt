@@ -75,7 +75,32 @@ object SoftOverlaySpec {
     const val TOP_OFFSET_DP: Int = 96
 
     /** 无人交互后自动淡出的等待时长（毫秒）。 */
-    const val AUTO_FADE_MS: Long = 30_000L
+    const val AUTO_FADE_MS: Long = 3_000L
+
+    /**
+     * 自回声护栏窗口（毫秒）：浮窗挂上后这段时间内收到的「离开被管控 App」撤窗请求，
+     * 一律视为**浮窗自己的回声**，不撤窗。
+     *
+     * ★ 2026-12-12 真机 P0（形态 2 · 浮窗看不见）的修法。
+     *
+     * 浮窗本身是**本应用的一个窗口**。窗口一挂上，系统就给无障碍服务派发一条
+     * `TYPE_WINDOW_STATE_CHANGED` 事件，其 `packageName` = 本应用包名。
+     * 真机实证（Xiaomi M332BF / HyperOS / Android 17）：
+     * ```
+     * 14:32:30.907 I SoftOverlayHost: overlay added pkg=com.zhihu.android
+     * 14:32:31.078 I SoftOverlayHost: overlay detached reason=LEFT_MANAGED_APP userInitiated=false
+     * ```
+     * 中间那条 `a11y event type=32 pkg=com.timereceipt.soft` 出现在 `overlay added` 之后 155ms，
+     * 服务侧把「当前包名不在被管控清单」一律当成「用户离开了被管控 App」→ 撤窗。
+     * 结果：小票只存在约 170ms，**用户根本看不见**（截图也拍不到）。
+     *
+     * 形态 1（1.0.0）的正解在**服务侧**：把自身包名算进「系统层窗口」清单
+     * （`app/src/main/java/com/timereceipt/app/service/SystemUiWindows.kt:135`
+     * `if (ownPackage != null && pkg == ownPackage) return true`）。
+     * 形态 2 的服务文件不在本任务归属范围内 → 宿主侧先用这道护栏兜住自回声；
+     * 服务侧补上「忽略自身包名」之后，这道护栏自然不再触发（两者不冲突）。
+     */
+    const val SELF_ECHO_GUARD_MS: Long = 1_500L
 
     /** 自动淡出的动画时长（毫秒）。 */
     const val FADE_DURATION_MS: Long = 300L
@@ -95,4 +120,12 @@ object SoftOverlaySpec {
     /** 卡片最大高度（dp）：屏幕高度的 40%，至少 1dp。 */
     fun maxCardHeightDp(screenHeightDp: Int): Int =
         (screenHeightDp * MAX_SCREEN_HEIGHT_RATIO).toInt().coerceAtLeast(1)
+
+    /**
+     * 这条「离开被管控 App」的撤窗请求，是不是**浮窗自己的回声**。
+     *
+     * @param elapsedSinceShowMs 距「浮窗挂上」过去了多少毫秒；负数 = 还没挂上过（不是回声）。
+     */
+    fun isSelfEchoRemoval(elapsedSinceShowMs: Long): Boolean =
+        elapsedSinceShowMs >= 0L && elapsedSinceShowMs < SELF_ECHO_GUARD_MS
 }

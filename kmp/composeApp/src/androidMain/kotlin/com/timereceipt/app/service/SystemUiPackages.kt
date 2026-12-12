@@ -62,9 +62,15 @@ object SystemUiPackages {
      * 这样 `com.android.inputmethod` 不会误伤 `com.android.inputmethodx`。
      *
      * @param packageName 窗口事件里的包名；null / 空 → false（调用方自己决定怎么处理）。
+     * @param ownPackage 本应用自己的包名（运行时给出）。**自身窗口必须忽略**：
+     *   浮窗挂上时，系统会给本应用的无障碍服务派发一条
+     *   `TYPE_WINDOW_STATE_CHANGED`、`packageName = 本应用包名` 的事件。
+     *   不忽略的话 → 被当成「用户离开了被管控 App」→ 浮窗约 170ms 就被撤掉（真机实测）。
+     *   形态 1 的 `SystemUiWindows` 早就有同款实现（`ownPackage` 形参 + 清单含自身包名）。
      */
-    fun isSystemUi(packageName: String?): Boolean {
+    fun isSystemUi(packageName: String?, ownPackage: String? = null): Boolean {
         if (packageName.isNullOrEmpty()) return false
+        if (ownPackage != null && packageName == ownPackage) return true
         if (packageName in EXACT) return true
         return PREFIXES.any { prefix ->
             packageName == prefix ||
